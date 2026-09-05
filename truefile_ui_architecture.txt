@@ -1,0 +1,134 @@
+================================================================================
+TRUEFILE APP - UI ARCHITECTURE & DESIGN DOCUMENTATION
+================================================================================
+Prepared for: Figma UI Design & Prototyping
+Application Name: TrueFile (AI-Powered Police Reporting System)
+Platform: Flutter (Material 3)
+
+--------------------------------------------------------------------------------
+1. GLOBAL DESIGN TOKENS
+--------------------------------------------------------------------------------
+
+🎨 COLOR PALETTE:
+- Primary (Seed): #0F172A (Deep Navy / Slate 900)
+- Secondary:      #38BDF8 (Sky Blue / Blue 400)
+- Background:     #F8FAFC (Light Gray / Slate 50)
+- Surface:        #FFFFFF (Pure White)
+- Success:        #10B981 (Emerald Green)
+- Warning:        #F59E0B (Amber)
+- Error/Reject:   #EF4444 (Red)
+
+🖋️ TYPOGRAPHY:
+- Headings:       Outfit (Bold, FontWeight.bold)
+- Body/General:   Inter (Regular/Semi-Bold)
+- Font Smoothing: Antialiased
+
+✨ VISUAL STYLE:
+- Border Radius:  16px to 24px (Rounded corners everywhere)
+- Shadows:        Soft, subtle (Opacity 0.04 to 0.1)
+- Cards:          "Glassmorphism" feel (White background with 1.5px white border at 0.5 opacity)
+
+--------------------------------------------------------------------------------
+2. CORE UI COMPONENTS (WIDGETS)
+--------------------------------------------------------------------------------
+
+🔳 GLASS CARD (Standard Container):
+- Background: Surface White
+- Border: 1.5px White (50% opacity)
+- Corners: 24px radius
+- Shadow: Offset(0, 8), Blur(24), Color(Black 4% opacity)
+
+🔘 PRIMARY BUTTON:
+- Height: 56px
+- Background: Primary (#0F172A) or Success (#10B981)
+- Corners: 16px radius
+- Shadow: Offset(0, 6), Blur(12), Color (Button Color @ 30% opacity)
+- Text: 16px, Bold, Uppercase/Sentence Case
+
+📝 CUSTOM TEXT FIELD:
+- Corners: 16px radius
+- Fill: Surface White
+- Border: 1px Gray (20% opacity)
+- Active State: 2px Primary Border on focus
+- Padding: 20px Horizontal, 18px Vertical
+
+--------------------------------------------------------------------------------
+3. SCREEN-BY-SCREEN BREAKDOWN
+--------------------------------------------------------------------------------
+
+[01] LOGIN SCREEN
+- Layout: Centered Single Column
+- Elements:
+  - App Logo: 120x120px Asset
+  - App Title: "TrueFile" (Outfit Bold, Primary Color)
+  - Subtitle: "Draft your reports with AI assistance" (Slate Gray)
+  - Login Card: Glass Card containing:
+    - Email Field (Icon: email_outlined)
+    - Password Field (Icon: lock_outline, obfuscated)
+    - "Sign In" Primary Button
+  - Footer: "Don't have an account? Register" text button
+
+[02] HOME SCREEN (DRAFT TAB)
+- Navigation: Bottom Navigator (Draft FIR | History)
+- Top Bar: 
+  - Left: Profile Avatar (Circle, Gradient, First Initial)
+  - Right: Logout Icon
+- Body:
+  - Welcome Text: "Welcome, [User Name]"
+  - AI Banner: Deep Blue Gradient, "Not sure what to write?" with Smart Toy icon.
+  - Mic Section: Large central pulsing Microphone button (Red when active, Primary when idle).
+  - Draft Cards:
+    - Incident Description Card: Multiline input with "Translate" text button.
+    - Translation Card: Multiline input for auto-translated English text.
+  - Action: "Generate FIR Draft" Emerald Green button.
+
+[03] CHATBOT SCREEN (AI ASSISTANT)
+- App Bar: "AI Assistant" (Blue Accent) with Mute/Unmute volume toggle.
+- Body: Chat thread style list.
+- Components:
+  - User Bubbles: Light Blue, Right Aligned, 16px radius.
+  - AI Bubbles: Light Gray, Left Aligned, 16px radius.
+- Bottom Bar: Floating input field with Mic icon (Left) and Send icon (Right).
+
+[04] PROFILE SCREEN
+- Layout: Single Column Scrollable
+- Components:
+  - Status Banner: Orange/Green box indicating verification status.
+  - Details Card: Input fields for Name, DOB (Datepicker), and Phone.
+  - Document Tiles: 
+    - Large Image Preview Window for Aadhaar and PAN.
+    - "Upload" Outline Button.
+    - Status Badge: "Verified" (Green) or "Invalid" (Red) pill inside title.
+  - Action: "Save & Verify Profile" Primary button.
+
+[05] RESULT / DRAFT PREVIEW SCREEN
+- Layout: "Review First" Amber warning banner at top.
+- The "Document": A crisp White card with a black border (mimicking a paper report).
+  - Header: "INCIDENT REPORT" centered.
+  - Table: 2-column grid layout with black grid lines.
+  - Data: Dynamic Fields for Date, Place, Name, Respondent, Address, Description.
+- Evidence Tile: Small Gray container with attachment icon and "Select" button.
+- Footer Buttons: "Discard" (Red Outlined) | "Confirm FIR" (Primary Filled).
+
+[06] HISTORY SCREEN
+- Layout: Scrollable List of Rounded Cards.
+- Card Elements:
+  - Icon: Gavel icon in a light primary circle.
+  - Title: Crime Type (e.g., Theft, Harassment).
+  - Status Chip: Colorful pill (Pending: Orange, Approved: Green, Rejected: Red).
+  - Subtext: FIR ID and Date.
+
+[07] ADMIN DASHBOARD
+- Layout: Similar to History but with "Reject" and "Approve" action buttons anchored at the bottom of each "Pending" card.
+
+--------------------------------------------------------------------------------
+4. INTERACTIONS & STATES
+--------------------------------------------------------------------------------
+- Loading: CircularProgressIndicator (Primary or White on buttons).
+- Pulsing Mic: Scale animation from 1.0 to 1.2 during voice input.
+- Transitions: Slide/Fade using standard Material Page Transitions.
+- Empty State: "No records found" with central placeholder icon (Grave/Folder).
+
+================================================================================
+END OF DOCUMENT
+================================================================================

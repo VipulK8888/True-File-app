@@ -1,0 +1,320 @@
+Compiling lib\main.dart for the Web...                          
+flutter : Wasm dry 
+run succeeded. 
+Consider building 
+and testing your 
+application with 
+the `--wasm` flag. 
+See docs for more 
+info: https://docs.f
+lutter.dev/platform-
+integration/web/wasm
+At line:1 char:1
++ flutter build web 
+2>&1 | Out-File 
+-Encoding ASCII 
+build_err.txt
++ ~~~~~~~~~~~~~~~~~~
+~~~~
+    + CategoryInfo  
+            : NotS  
+  pecified: (Wasm   
+  dry run su...r    
+ation/web/wasm:    
+String) [], Rem    
+oteException
+    + FullyQualifie 
+   dErrorId : Nati  
+  veCommandError
+ 
+Use 
+--no-wasm-dry-run 
+to disable these 
+warnings.
+Target dart2js 
+failed: 
+ProcessException: 
+Process exited 
+abnormally with 
+exit code 1:
+lib/screens/fir_deta
+il_screen.dart:177:9
+4:
+Error: No named 
+parameter with the 
+name 
+'backgroundColor'.
+                    
+        const 
+SnackBar(content: 
+Text("PDF 
+Downloaded to Local 
+Storage!", 
+backgroundColor: 
+Colors.green)),
+                    
+                    
+                    
+                    
+          
+^^^^^^^^^^^^^^^
+/C:/src/flutter/pack
+ages/flutter/lib/src
+/widgets/text.dart:5
+07:9:
+Info: Found this 
+candidate, but the 
+arguments don't 
+match.
+  const Text(
+        ^^^^
+lib/screens/fir_deta
+il_screen.dart:186:8
+2:
+Error: No named 
+parameter with the 
+name 
+'backgroundColor'.
+                    
+      const 
+SnackBar(content: 
+Text("Error 
+downloading PDF.", 
+backgroundColor: 
+Colors.red)),
+                    
+                    
+                    
+                    
+ ^^^^^^^^^^^^^^^
+/C:/src/flutter/pack
+ages/flutter/lib/src
+/widgets/text.dart:5
+07:9:
+Info: Found this 
+candidate, but the 
+arguments don't 
+match.
+  const Text(
+        ^^^^
+lib/screens/fir_deta
+il_screen.dart:172:2
+7:
+Error: No named 
+parameter with the 
+name 'ext'.
+                    
+      ext: "pdf",
+                    
+      ^^^
+Error: Compilation 
+failed.
+  Command: C:\src\fl
+utter\bin\cache\dart
+-sdk\bin\dart.exe 
+compile js --platfor
+m-binaries=C:\src\fl
+utter\bin\cache\flut
+ter_web_sdk\kernel -
+-invoker=flutter_too
+l -Ddart.vm.product=
+true -DFLUTTER_VERSI
+ON=3.41.1 -DFLUTTER_
+CHANNEL=stable -DFLU
+TTER_GIT_URL=https:/
+/github.com/flutter/
+flutter.git -DFLUTTE
+R_FRAMEWORK_REVISION
+=582a0e7c55 -DFLUTTE
+R_ENGINE_REVISION=34
+52d735bd -DFLUTTER_D
+ART_VERSION=3.11.0 -
+DFLUTTER_WEB_USE_SKI
+A=true -DFLUTTER_WEB
+_USE_SKWASM=false -D
+FLUTTER_WEB_CANVASKI
+T_URL=https://www.gs
+tatic.com/flutter-ca
+nvaskit/3452d735bd38
+224ef2db85ca763d862d
+6326b17f/ --native-n
+ull-assertions 
+--no-source-maps 
+-O4 --minify -o C:\U
+sers\Vipul_kumawat\A
+ndroidStudioProjects
+\smart_fir_ui\.dart_
+tool\flutter_build\c
+53869ca49595a29c8180
+039c5800ccc\app.dill
+ --packages=C:\Users
+\Vipul_kumawat\Andro
+idStudioProjects\sma
+rt_fir_ui\.dart_tool
+\package_config.json
+ --cfe-only C:\Users
+\Vipul_kumawat\Andro
+idStudioProjects\sma
+rt_fir_ui\.dart_tool
+\flutter_build\c5386
+9ca49595a29c8180039c
+5800ccc\main.dart
+#0      RunResult.th
+rowException (packag
+e:flutter_tools/src/
+base/process.dart:15
+3:5)
+#1      _DefaultProc
+essUtils.run (packag
+e:flutter_tools/src/
+base/process.dart:37
+9:19)
+<asynchronous 
+suspension>
+#2      
+Dart2JSTarget.build 
+(package:flutter_too
+ls/src/build_system/
+targets/web.dart:208
+:5)
+<asynchronous 
+suspension>
+#3      _BuildInstan
+ce._invokeInternal (
+package:flutter_tool
+s/src/build_system/b
+uild_system.dart:937
+:9)
+<asynchronous 
+suspension>
+#4      Future.wait.
+<anonymous closure> 
+(dart:async/future.d
+art:546:21)
+<asynchronous 
+suspension>
+#5      _BuildInstan
+ce.invokeTarget (pac
+kage:flutter_tools/s
+rc/build_system/buil
+d_system.dart:875:32
+)
+<asynchronous 
+suspension>
+#6      Future.wait.
+<anonymous closure> 
+(dart:async/future.d
+art:546:21)
+<asynchronous 
+suspension>
+#7      _BuildInstan
+ce.invokeTarget (pac
+kage:flutter_tools/s
+rc/build_system/buil
+d_system.dart:875:32
+)
+<asynchronous 
+suspension>
+#8      FlutterBuild
+System.build (packag
+e:flutter_tools/src/
+build_system/build_s
+ystem.dart:684:16)
+<asynchronous 
+suspension>
+#9      
+WebBuilder.buildWeb 
+(package:flutter_too
+ls/src/web/compile.d
+art:101:34)
+<asynchronous 
+suspension>
+#10     BuildWebComm
+and.runCommand (pack
+age:flutter_tools/sr
+c/commands/build_web
+.dart:299:5)
+<asynchronous 
+suspension>
+#11     FlutterComma
+nd.run.<anonymous 
+closure> (package:fl
+utter_tools/src/runn
+er/flutter_command.d
+art:1590:27)
+<asynchronous 
+suspension>
+#12     AppContext.r
+un.<anonymous 
+closure> (package:fl
+utter_tools/src/base
+/context.dart:154:19
+)
+<asynchronous 
+suspension>
+#13     CommandRunne
+r.runCommand (packag
+e:args/command_runne
+r.dart:212:13)
+<asynchronous 
+suspension>
+#14     FlutterComma
+ndRunner.runCommand.
+<anonymous closure> 
+(package:flutter_too
+ls/src/runner/flutte
+r_command_runner.dar
+t:496:9)
+<asynchronous 
+suspension>
+#15     AppContext.r
+un.<anonymous 
+closure> (package:fl
+utter_tools/src/base
+/context.dart:154:19
+)
+<asynchronous 
+suspension>
+#16     FlutterComma
+ndRunner.runCommand 
+(package:flutter_too
+ls/src/runner/flutte
+r_command_runner.dar
+t:431:5)
+<asynchronous 
+suspension>
+#17     FlutterComma
+ndRunner.run.<anonym
+ous closure> (packag
+e:flutter_tools/src/
+runner/flutter_comma
+nd_runner.dart:307:3
+3)
+<asynchronous 
+suspension>
+#18     
+run.<anonymous 
+closure>.<anonymous 
+closure> (package:fl
+utter_tools/runner.d
+art:104:11)
+<asynchronous 
+suspension>
+#19     AppContext.r
+un.<anonymous 
+closure> (package:fl
+utter_tools/src/base
+/context.dart:154:19
+)
+<asynchronous 
+suspension>
+#20     main (packag
+e:flutter_tools/exec
+utable.dart:103:3)
+<asynchronous 
+suspension>
+
+Compiling lib\main.dart for the Web...                             26.8s
+Error: Failed to 
+compile application 
+for the Web.

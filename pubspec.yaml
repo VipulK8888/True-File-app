@@ -1,0 +1,48 @@
+name: smart_fir_ui
+description: Smart FIR Drafting System Flutter UI
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.0.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # 🌐 API
+  http: ^1.2.0
+
+  # 🎨 Fonts / UI
+  google_fonts: ^6.1.0
+
+  # 🎤 Speech To Text
+  speech_to_text: ^7.0.0
+
+  # 📄 PDF Viewer
+  flutter_pdfview: ^1.3.2
+
+  path_provider: ^2.1.2
+  url_launcher: ^6.3.2
+  flutter_tts: ^4.2.5
+  file_picker: ^8.1.4
+
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  flutter_launcher_icons: ^0.14.4
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/images/logo.png
+
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "assets/images/logo.png"
+  adaptive_icon_background: "#0F1012"
+  adaptive_icon_foreground: "assets/images/logo.png"
