@@ -72,6 +72,58 @@ class ApiService {
   }
 
   // ==============================
+  // 🔑 UPDATE PASSWORD
+  // ==============================
+  static Future<Map<String, dynamic>> updatePassword(String email, String oldPassword, String newPassword) async {
+    var url = Uri.parse("$baseUrl/update_password");
+    return _handleRequest(http.post(
+      url,
+      headers: {"Content-Type": "application/json"},
+      body: jsonEncode({"email": email, "old_password": oldPassword, "new_password": newPassword}),
+    ));
+  }
+
+  // ==============================
+  // 🌐 GOOGLE AUTHENTICATION
+  // ==============================
+  static Future<Map<String, dynamic>> googleAuth({
+    required String email,
+    required String name,
+    String? googleId,
+    String? photoUrl,
+  }) async {
+    var url = Uri.parse("$baseUrl/google_auth");
+    return _handleRequest(http.post(
+      url,
+      headers: {"Content-Type": "application/json"},
+      body: jsonEncode({
+        "email": email.trim().toLowerCase(),
+        "name": name.trim(),
+        "google_id": googleId ?? "",
+        "photo_url": photoUrl ?? "",
+      }),
+    ));
+  }
+
+  // ==============================
+  // 🔑 SET GOOGLE ACCOUNT PASSWORD
+  // ==============================
+  static Future<Map<String, dynamic>> setGooglePassword({
+    required String email,
+    required String password,
+  }) async {
+    var url = Uri.parse("$baseUrl/set_google_password");
+    return _handleRequest(http.post(
+      url,
+      headers: {"Content-Type": "application/json"},
+      body: jsonEncode({
+        "email": email.trim().toLowerCase(),
+        "password": password.trim(),
+      }),
+    ));
+  }
+
+  // ==============================
   // 🌍 TRANSLATE
   // ==============================
   static Future<String> translate(String text) async {
@@ -263,6 +315,51 @@ class ApiService {
   // ==============================
   static Future<Map<String, dynamic>> checkVerificationStatus(String jobId) async {
     final url = Uri.parse('$baseUrl/verification_status/$jobId');
+    return _handleRequest(http.get(url).timeout(_timeout));
+  }
+
+  // ==============================
+  // 📸 UPLOAD PROFILE IMAGE
+  // ==============================
+  static Future<Map<String, dynamic>> uploadProfileImage({
+    required String email,
+    required String imageBase64,
+  }) async {
+    final url = Uri.parse("$baseUrl/upload_profile_image");
+    return _handleRequest(
+      http.post(
+        url,
+        headers: {"Content-Type": "application/json"},
+        body: jsonEncode({
+          "email": email,
+          "image": imageBase64,
+        }),
+      ).timeout(_timeout),
+    );
+  }
+
+  // ==============================
+  // 🔒 SYNC SECURITY SETTINGS TO BACKEND (DATABASE PERSISTENCE)
+  // ==============================
+  static Future<Map<String, dynamic>> updateSecuritySettings({
+    required String email,
+    required Map<String, dynamic> settings,
+  }) async {
+    final url = Uri.parse("$baseUrl/update_security_settings");
+    return _handleRequest(
+      http.post(
+        url,
+        headers: {"Content-Type": "application/json"},
+        body: jsonEncode({
+          "email": email,
+          "security_settings": settings,
+        }),
+      ).timeout(_timeout),
+    );
+  }
+
+  static Future<Map<String, dynamic>> getSecuritySettings(String email) async {
+    final url = Uri.parse("$baseUrl/get_security_settings/$email");
     return _handleRequest(http.get(url).timeout(_timeout));
   }
 }

@@ -1,6 +1,4 @@
-import 'dart:typed_data';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 import '../services/api_service.dart';
 import '../widgets/glass_card.dart';
@@ -37,6 +35,7 @@ class _FIRDetailScreenState extends State<FIRDetailScreen> {
   Future<void> _fetchComplainantProfile(String email) async {
     setState(() => _loadingProfile = true);
     final res = await ApiService.getProfile(email);
+    if (!mounted) return;
     setState(() {
       _loadingProfile = false;
       if (res["status"] == "success") {
@@ -47,62 +46,43 @@ class _FIRDetailScreenState extends State<FIRDetailScreen> {
 
   Widget _buildStatusChip(String? status) {
     status = status ?? "Pending";
-    bool isRejected = status == 'Rejected';
-    bool isApproved = status == 'Approved' || status == 'Confirmed';
-    
-    Color chipColor = Colors.orange;
-    if (isRejected) chipColor = Colors.red;
-    if (isApproved) chipColor = Colors.green;
-    
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-      decoration: BoxDecoration(
-        color: chipColor.withOpacity(0.1),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: chipColor.withOpacity(0.5)),
-      ),
-      child: Text(
-        status,
-        style: TextStyle(
-          color: chipColor,
-          fontSize: 14,
-          fontWeight: FontWeight.bold,
-        ),
-      ),
-    );
-  }
+    final isRejected = status.toLowerCase() == 'rejected';
+    final isApproved = status.toLowerCase() == 'approved' || status.toLowerCase() == 'confirmed';
 
-  Widget _buildDetailRow(String label, String value, IconData icon) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
+    Color fg = const Color(0xFFD97706);
+    Color bg = const Color(0xFFFEF3C7);
+    IconData icon = Icons.access_time_rounded;
+
+    if (isRejected) {
+      fg = const Color(0xFFDC2626);
+      bg = const Color(0xFFFEE2E2);
+      icon = Icons.cancel_outlined;
+    } else if (isApproved) {
+      fg = const Color(0xFF059669);
+      bg = const Color(0xFFD1FAE5);
+      icon = Icons.check_circle_outline_rounded;
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: fg.withValues(alpha: 0.3)),
+      ),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 20, color: Colors.grey[600]),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: Colors.grey[500],
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  value,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ],
+          Icon(icon, size: 14, color: fg),
+          const SizedBox(width: 5),
+          Text(
+            status,
+            style: TextStyle(
+              color: fg,
+              fontSize: 12,
+              fontWeight: FontWeight.bold,
             ),
-          )
+          ),
         ],
       ),
     );
@@ -111,58 +91,70 @@ class _FIRDetailScreenState extends State<FIRDetailScreen> {
   Widget _buildComplainantProfileCard() {
     if (_loadingProfile) {
       return const Padding(
-        padding: EdgeInsets.only(bottom: 16),
-        child: Center(child: CircularProgressIndicator()),
+        padding: EdgeInsets.symmetric(vertical: 16),
+        child: Center(child: CircularProgressIndicator(color: Color(0xFFF5B82A))),
       );
     }
     if (_profile == null) return const SizedBox.shrink();
     final p = _profile!;
 
-    Widget _docTile(String label, String? docId, bool? verified) {
-      final Color badgeColor = verified == true ? Colors.green : Colors.red;
+    Widget docTile(String label, String? docId, bool? verified) {
+      final Color badgeColor = verified == true ? const Color(0xFF059669) : const Color(0xFFDC2626);
       final IconData badgeIcon = verified == true ? Icons.verified_rounded : Icons.cancel_rounded;
       final String badgeText = verified == true ? "Verified" : (verified == null ? "Not Uploaded" : "Invalid");
+
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Text(label, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+              Text(
+                label,
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF0F172A)),
+              ),
               const SizedBox(width: 8),
-              if (verified != null) Icon(badgeIcon, color: badgeColor, size: 16),
-              if (verified != null) const SizedBox(width: 4),
-              if (verified != null) Text(badgeText, style: TextStyle(color: badgeColor, fontSize: 11, fontWeight: FontWeight.bold)),
+              if (verified != null) ...[
+                Icon(badgeIcon, color: badgeColor, size: 15),
+                const SizedBox(width: 4),
+                Text(badgeText, style: TextStyle(color: badgeColor, fontSize: 11, fontWeight: FontWeight.bold)),
+              ],
             ],
           ),
           const SizedBox(height: 6),
           if (docId != null && docId.isNotEmpty)
             GestureDetector(
               onTap: () {
-                Navigator.push(context, MaterialPageRoute(
-                  builder: (_) => Scaffold(
-                    backgroundColor: Colors.black,
-                    appBar: AppBar(
-                      backgroundColor: Colors.black, 
-                      title: Text(label, style: const TextStyle(color: Colors.white)), 
-                      iconTheme: const IconThemeData(color: Colors.white),
-                    ),
-                    body: Center(
-                      child: InteractiveViewer(
-                        minScale: 1.0,
-                        maxScale: 5.0,
-                        child: Image.network("${ApiService.baseUrl}/evidence/$docId"),
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => Scaffold(
+                      backgroundColor: Colors.black,
+                      appBar: AppBar(
+                        backgroundColor: Colors.black,
+                        title: Text(label, style: const TextStyle(color: Colors.white)),
+                        iconTheme: const IconThemeData(color: Colors.white),
+                      ),
+                      body: Center(
+                        child: InteractiveViewer(
+                          minScale: 1.0,
+                          maxScale: 5.0,
+                          child: Image.network("${ApiService.baseUrl}/evidence/$docId"),
+                        ),
                       ),
                     ),
-                  )
-                ));
+                  ),
+                );
               },
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(10),
                 child: Image.network(
                   "${ApiService.baseUrl}/evidence/$docId",
-                  height: 90, width: double.infinity, fit: BoxFit.cover,
+                  height: 95,
+                  width: double.infinity,
+                  fit: BoxFit.cover,
                   errorBuilder: (_, __, ___) => Container(
-                    height: 90, color: Colors.grey.shade200,
+                    height: 80,
+                    color: const Color(0xFFF1F5F9),
                     alignment: Alignment.center,
                     child: const Icon(Icons.broken_image, color: Colors.grey),
                   ),
@@ -171,223 +163,344 @@ class _FIRDetailScreenState extends State<FIRDetailScreen> {
             )
           else
             Container(
-              height: 60, width: double.infinity,
-              decoration: BoxDecoration(color: Colors.grey.shade100, borderRadius: BorderRadius.circular(8)),
+              height: 50,
+              width: double.infinity,
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+              ),
               alignment: Alignment.center,
-              child: Text("No $label uploaded", style: const TextStyle(color: Colors.grey, fontSize: 12)),
+              child: Text("No $label uploaded", style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 12)),
             ),
         ],
       );
     }
 
     return GlassCard(
+      padding: const EdgeInsets.all(18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: const [
-              Icon(Icons.badge_outlined, size: 20),
+              Icon(Icons.badge_outlined, size: 20, color: Color(0xFF0F172A)),
               SizedBox(width: 8),
-              Text("Complainant Profile", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+              Text(
+                "Complainant Verified Dossier",
+                style: TextStyle(
+                  fontFamily: 'Outfit',
+                  fontWeight: FontWeight.bold,
+                  fontSize: 15,
+                  color: Color(0xFF0F172A),
+                ),
+              ),
             ],
           ),
-          const Divider(height: 20),
+          const Divider(height: 20, color: Color(0xFFE2E8F0)),
           Row(
             children: [
-              const Icon(Icons.person_outline, size: 16, color: Colors.grey),
-              const SizedBox(width: 6),
-              Text(p["name"] ?? "—", style: const TextStyle(fontWeight: FontWeight.w500)),
+              const Icon(Icons.person_outline, size: 16, color: Color(0xFF64748B)),
+              const SizedBox(width: 8),
+              Text(p["name"] ?? "—", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
             ],
           ),
           const SizedBox(height: 6),
           Row(
             children: [
-              const Icon(Icons.cake_outlined, size: 16, color: Colors.grey),
-              const SizedBox(width: 6),
-              Text("DOB: ${p['dob'] ?? '—'}"),
+              const Icon(Icons.cake_outlined, size: 16, color: Color(0xFF64748B)),
+              const SizedBox(width: 8),
+              Text("DOB: ${p['dob'] ?? '—'}", style: const TextStyle(fontSize: 13, color: Color(0xFF475569))),
             ],
           ),
           const SizedBox(height: 6),
           Row(
             children: [
-              const Icon(Icons.phone_outlined, size: 16, color: Colors.grey),
-              const SizedBox(width: 6),
-              Text(p["phone"] ?? "—"),
+              const Icon(Icons.phone_outlined, size: 16, color: Color(0xFF64748B)),
+              const SizedBox(width: 8),
+              Text("Contact: ${p['phone'] ?? '—'}", style: const TextStyle(fontSize: 13, color: Color(0xFF475569))),
             ],
           ),
           const SizedBox(height: 14),
-          _docTile("Aadhaar Card", p["aadhaar_id"], p["aadhaar_verified"]),
+          docTile("Aadhaar Card", p["aadhaar_id"], p["aadhaar_verified"]),
           const SizedBox(height: 12),
-          _docTile("PAN Card", p["pan_id"], p["pan_verified"]),
+          docTile("PAN Card", p["pan_id"], p["pan_verified"]),
         ],
       ),
     );
   }
 
-  Widget _buildField(String label, String value, {bool indent = false}) {
+  Widget _buildFieldRow(String label, String value) {
     return Padding(
-      padding: EdgeInsets.only(bottom: 6.0, left: indent ? 24.0 : 12.0, right: 12.0),
-      child: RichText(
-        text: TextSpan(
-          style: const TextStyle(color: Colors.black87, fontSize: 13, height: 1.4),
-          children: [
-            TextSpan(text: label, style: const TextStyle(fontWeight: FontWeight.bold)),
-            TextSpan(text: value),
-          ]
-        ),
+      padding: const EdgeInsets.symmetric(vertical: 3.5),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 140,
+            child: Text(
+              label,
+              style: const TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF64748B),
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value.isNotEmpty ? value : "—",
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+                color: Color(0xFF0F172A),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSectionHeader(String title, IconData icon) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 14.0, bottom: 8.0),
+      child: Row(
+        children: [
+          Icon(icon, size: 16, color: const Color(0xFF0F172A)),
+          const SizedBox(width: 8),
+          Text(
+            title.toUpperCase(),
+            style: const TextStyle(
+              fontFamily: 'Outfit',
+              fontSize: 12,
+              fontWeight: FontWeight.bold,
+              color: Color(0xFF0F172A),
+              letterSpacing: 0.8,
+            ),
+          ),
+        ],
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final d = fir;
+
     return Scaffold(
+      backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
-        title: const Text("FIR Details", style: TextStyle(fontWeight: FontWeight.bold)),
+        backgroundColor: const Color(0xFF0B0F19),
+        elevation: 0,
+        title: Text(
+          "FIR #${fir["fir_id"] ?? ''}",
+          style: const TextStyle(
+            fontFamily: 'Outfit',
+            fontWeight: FontWeight.bold,
+            color: Color(0xFFF5B82A),
+          ),
+        ),
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new, color: Colors.white),
+          icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Color(0xFFF5B82A), size: 20),
           onPressed: () => Navigator.pop(context),
         ),
       ),
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
+          padding: const EdgeInsets.all(18),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Admin: Complainant Profile Section
-              if (widget.isAdmin) _buildComplainantProfileCard(),
-              if (widget.isAdmin) const SizedBox(height: 16),
-              // Header Info
+              // Admin Complainant Profile section
+              if (widget.isAdmin) ...[
+                _buildComplainantProfileCard(),
+                const SizedBox(height: 16),
+              ],
+
+              // Header Title & Status
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Expanded(
                     child: Text(
                       fir["crime_type"] ?? "Crime Type Unknown",
-                      style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                        fontWeight: FontWeight.bold,
-                        color: Theme.of(context).colorScheme.primary,
+                      style: const TextStyle(
+                        fontFamily: 'Outfit',
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF0F172A),
                       ),
                     ),
                   ),
                   _buildStatusChip(fir["status"]),
                 ],
               ),
-              const SizedBox(height: 24),
-              
-              // Official Document UI Layout
+              const SizedBox(height: 16),
+
+              // Official Document Form Card
               GlassCard(
-                padding: const EdgeInsets.all(16),
-                child: Container(
-                  decoration: BoxDecoration(
-                    border: Border.all(color: Colors.black54, width: 1),
-                    color: Colors.white,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const SizedBox(height: 16),
-                      const Text(
-                        "FORM – IF1 - (Integrated Form)\nFIRST INFORMATION REPORT\n(Under Section 154 Cr.P.C)",
-                        textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, height: 1.4, letterSpacing: 0.5),
-                      ),
-                      const Padding(
-                         padding: EdgeInsets.symmetric(vertical: 12.0),
-                         child: Divider(color: Colors.black26),
-                      ),
-                      
-                      _buildField("1. Date: ", fir["date"] ?? "N/A"),
-                      _buildField("2. Acts & Sections: ", fir["acts_and_sections"] ?? "Not Specified"),
-                      _buildField("3. (a) Occurrence of Offence: ", fir["occurrence_day_date_time"] ?? "Unknown"),
-                      _buildField("   (b) Information received at P.S. Date: ", fir["date"] ?? "Unknown"),
-                      _buildField("4. Type of information: ", "Written / Portal UI"),
-                      _buildField("5. Place of occurrence:", ""),
-                      _buildField("(a) Direction/Distance: ", fir["place_of_occurrence_direction_distance"] ?? "Unknown", indent: true),
-                      _buildField("(b) Address: ", fir["place_of_occurrence_address"] ?? fir["place"] ?? "Unknown", indent: true),
-                      
-                      _buildField("6. Complainant / information:", ""),
-                      _buildField("(a) Name: ", fir["complainant_name"] ?? fir["name"] ?? "Unknown", indent: true),
-                      _buildField("(b) Father's / Husband's Name: ", fir["complainant_father_husband_name"] ?? "Not Specified", indent: true),
-                      _buildField("(c) Date / Year of Birth: ", fir["complainant_dob_year"] ?? fir["age"] ?? "Not Specified", indent: true),
-                      _buildField("(d) Nationality: ", fir["complainant_nationality"] ?? "Indian", indent: true),
-                      _buildField("(e) Occupation: ", fir["complainant_occupation"] ?? "Not Specified", indent: true),
-                      _buildField("(f) Address: ", fir["complainant_address"] ?? fir["address"] ?? "Not Specified", indent: true),
-
-                      _buildField("7. Suspect details:", ""),
-                      _buildField("", fir["suspect_details"] ?? fir["respondent"] ?? "Unknown", indent: true),
-
-                      _buildField("8. Reasons for delay in reporting:", ""),
-                      _buildField("", fir["reasons_for_delay"] ?? "None stated", indent: true),
-
-                      _buildField("9. Particulars of properties stolen:", ""),
-                      _buildField("", fir["stolen_properties"] ?? "None", indent: true),
-                      
-                      _buildField("10. Total value of stolen properties: ", fir["total_value_stolen"] ?? "N/A"),
-                      _buildField("11. Inquest Report / U.D. Case No.: ", fir["inquest_report_ud_case"] ?? "None"),
-
-                      _buildField("12. F.I.R. Contents:", ""),
-                      Padding(
-                        padding: const EdgeInsets.only(left: 12.0, top: 2.0, bottom: 16.0, right: 8.0),
-                        child: Text(
-                          fir["fir_contents"] ?? fir["description"] ?? "No description available.",
-                          style: const TextStyle(fontSize: 13, height: 1.5, color: Colors.black87),
-                          textAlign: TextAlign.justify,
-                        ),
-                      ),
-                      
-                      const SizedBox(height: 8),
-                    ]
-                  )
-                ),
-              ),
-              
-              const SizedBox(height: 32),
-
-              // Attached Evidence Display
-              if (fir["evidence_id"] != null && fir["evidence_id"] != "None") ...[
-                const Text("Attached Evidence", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 12),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child: Image.network(
-                    "${ApiService.baseUrl}/evidence/${fir["evidence_id"]}",
-                    fit: BoxFit.fitWidth,
-                    errorBuilder: (context, error, stackTrace) => Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: Colors.grey[200],
-                        border: Border.all(color: Colors.grey[300]!)
-                      ),
-                      alignment: Alignment.center,
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
                       child: Column(
-                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(Icons.perm_media, size: 48, color: Colors.grey),
-                          const SizedBox(height: 12),
+                          Image.asset("assets/images/logo.png", width: 44, height: 44),
+                          const SizedBox(height: 8),
                           const Text(
-                            "Audio or Video Evidence Attached.", 
-                            style: TextStyle(color: Colors.grey, fontWeight: FontWeight.bold),
-                            textAlign: TextAlign.center,
+                            "FORM – IF1 (Integrated Form)",
+                            style: TextStyle(
+                              fontFamily: 'Outfit',
+                              fontSize: 14,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFF0F172A),
+                            ),
                           ),
-                          const SizedBox(height: 16),
-                          OutlinedButton.icon(
-                            icon: const Icon(Icons.open_in_new),
-                            label: const Text("Open Evidence File"),
-                            onPressed: () async {
-                              final Uri uri = Uri.parse("${ApiService.baseUrl}/evidence/${fir["evidence_id"]}");
-                              if (await canLaunchUrl(uri)) {
-                                await launchUrl(uri, mode: LaunchMode.externalApplication);
-                              }
-                            },
-                          )
+                          const Text(
+                            "FIRST INFORMATION REPORT\nUnder Section 173 B.N.S.S., 2023",
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontFamily: 'Outfit',
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF0B0F19),
+                              letterSpacing: 0.4,
+                            ),
+                          ),
                         ],
                       ),
                     ),
+
+                    const SizedBox(height: 12),
+                    const Divider(color: Color(0xFFE2E8F0)),
+
+                    // Section 1
+                    _buildSectionHeader("1. Occurrence of Offence", Icons.event_note_rounded),
+                    _buildFieldRow("Date of Report:", d["date"] ?? "N/A"),
+                    _buildFieldRow("Acts & Sections (BNS 2023):", d["acts_and_sections"] ?? "Not Specified"),
+                    _buildFieldRow("Day / Time:", d["occurrence_day_date_time"] ?? "Unknown"),
+                    _buildFieldRow("Type of Info:", "Written / Digital Portal"),
+
+                    const Divider(height: 24, color: Color(0xFFF1F5F9)),
+
+                    // Section 2
+                    _buildSectionHeader("2. Place of Occurrence", Icons.location_on_outlined),
+                    _buildFieldRow("Direction/Distance:", d["place_of_occurrence_direction_distance"] ?? "Local Area"),
+                    _buildFieldRow("Full Address:", d["place_of_occurrence_address"] ?? d["place"] ?? "Unknown"),
+
+                    const Divider(height: 24, color: Color(0xFFF1F5F9)),
+
+                    // Section 3
+                    _buildSectionHeader("3. Complainant Information", Icons.person_outline_rounded),
+                    _buildFieldRow("Name:", d["complainant_name"] ?? d["name"] ?? "Citizen"),
+                    _buildFieldRow("Parent / Spouse:", d["complainant_father_husband_name"] ?? "Not Specified"),
+                    _buildFieldRow("DOB / Year:", d["complainant_dob_year"] ?? d["age"] ?? "Not Specified"),
+                    _buildFieldRow("Nationality:", d["complainant_nationality"] ?? "Indian"),
+                    _buildFieldRow("Occupation:", d["complainant_occupation"] ?? "Not Specified"),
+                    _buildFieldRow("Address:", d["complainant_address"] ?? d["address"] ?? "Not Specified"),
+
+                    const Divider(height: 24, color: Color(0xFFF1F5F9)),
+
+                    // Section 4
+                    _buildSectionHeader("4. Suspect & Property Details", Icons.shield_outlined),
+                    _buildFieldRow("Suspect(s):", d["suspect_details"] ?? d["respondent"] ?? "Unknown"),
+                    _buildFieldRow("Reporting Delay:", d["reasons_for_delay"] ?? "None stated"),
+                    _buildFieldRow("Stolen Property:", d["stolen_properties"] ?? "None"),
+                    _buildFieldRow("Total Value Stolen:", d["total_value_stolen"] ?? "N/A"),
+
+                    const Divider(height: 24, color: Color(0xFFF1F5F9)),
+
+                    // Section 5
+                    _buildSectionHeader("5. Statement of Facts", Icons.notes_rounded),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                      ),
+                      child: Text(
+                        d["fir_contents"] ?? d["description"] ?? "No description available.",
+                        style: const TextStyle(
+                          fontSize: 13,
+                          height: 1.5,
+                          color: Color(0xFF0F172A),
+                        ),
+                        textAlign: TextAlign.justify,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              const SizedBox(height: 16),
+
+              // Attached Evidence Display
+              if (fir["evidence_id"] != null && fir["evidence_id"] != "None") ...[
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        "Attached Evidence Media",
+                        style: TextStyle(
+                          fontFamily: 'Outfit',
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF0F172A),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: Image.network(
+                          "${ApiService.baseUrl}/evidence/${fir["evidence_id"]}",
+                          fit: BoxFit.cover,
+                          width: double.infinity,
+                          errorBuilder: (context, error, stackTrace) => Container(
+                            padding: const EdgeInsets.all(16),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF1F5F9),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            alignment: Alignment.center,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.perm_media_rounded, size: 36, color: Color(0xFF64748B)),
+                                const SizedBox(height: 8),
+                                const Text(
+                                  "Audio / Video Evidence Attached",
+                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
+                                ),
+                                const SizedBox(height: 12),
+                                OutlinedButton.icon(
+                                  icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                                  label: const Text("Open Media in External Player"),
+                                  onPressed: () async {
+                                    final Uri uri = Uri.parse("${ApiService.baseUrl}/evidence/${fir["evidence_id"]}");
+                                    if (await canLaunchUrl(uri)) {
+                                      await launchUrl(uri, mode: LaunchMode.externalApplication);
+                                    }
+                                  },
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 32),
+                const SizedBox(height: 20),
               ],
 
               // Download PDF Button
@@ -400,23 +513,24 @@ class _FIRDetailScreenState extends State<FIRDetailScreen> {
                       if (await canLaunchUrl(uri)) {
                         await launchUrl(uri, mode: LaunchMode.externalApplication);
                       } else {
-                        throw Exception("Cannot connect to Android Download Manager");
+                        throw Exception("Cannot launch browser/download manager");
                       }
                     } catch (e) {
-                      print("PDF Download Error: $e");
                       if (context.mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
-                            content: Text("Error: $e"),
-                            backgroundColor: Colors.red,
+                            content: Text("Error launching PDF: $e"),
+                            backgroundColor: const Color(0xFFEF4444),
                           ),
                         );
                       }
                     }
                   },
-                  text: "Download FIR Document",
-                  icon: Icons.picture_as_pdf,
+                  text: "Download Official FIR Document (PDF)",
+                  icon: Icons.picture_as_pdf_rounded,
                 ),
+
+              const SizedBox(height: 24),
             ],
           ),
         ),

@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
-import 'package:smart_fir_ui/services/api_service.dart';
-import 'package:smart_fir_ui/screens/result_screen.dart';
+import '../services/api_service.dart';
+import 'result_screen.dart';
 import '../utils/localization.dart';
 
 class ChatbotScreen extends StatefulWidget {
@@ -15,7 +15,7 @@ class ChatbotScreen extends StatefulWidget {
   State<ChatbotScreen> createState() => _ChatbotScreenState();
 }
 
-class _ChatbotScreenState extends State<ChatbotScreen> {
+class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProviderStateMixin {
   final List<Map<String, String>> _messages = [];
   final TextEditingController _controller = TextEditingController();
   final ScrollController _scrollController = ScrollController();
@@ -27,17 +27,24 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
   bool _isListening = false;
   bool _isMuted = false;
 
+  late AnimationController _pulseController;
+
   @override
   void initState() {
     super.initState();
     _speech = stt.SpeechToText();
 
+    _pulseController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+    )..repeat(reverse: true);
+
     // Initial greeting from the bot
     _messages.add({
       "role": "model",
-      "text": "bot_greeting".tr
+      "text": "bot_greeting".tr,
     });
-    
+
     _initTtsAndSpeak();
   }
 
@@ -47,18 +54,16 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
     if (currentLang == "hi") ttsLang = "hi-IN";
     if (currentLang == "mr") ttsLang = "mr-IN";
 
-    await flutterTts.setLanguage(ttsLang); // Indian English, Hindi, or Marathi
+    await flutterTts.setLanguage(ttsLang);
     await flutterTts.setPitch(1.0);
-    await flutterTts.setSpeechRate(0.4); // Slower, more natural speed
-    
+    await flutterTts.setSpeechRate(0.42);
+
     _speak(_messages.last["text"]!);
   }
 
   Future<void> _speak(String text) async {
     if (_isMuted) return;
-    // Ensure speech rate is correct just before speaking
-    await flutterTts.setSpeechRate(0.4);
-    // Clean text for speech (remove asterisks or markdown artifacts)
+    await flutterTts.setSpeechRate(0.42);
     String cleanText = text.replaceAll(RegExp(r'\*+'), '');
     await flutterTts.speak(cleanText);
   }
@@ -73,14 +78,10 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
         onStatus: (val) {
           if (val == 'done' || val == 'notListening') {
             setState(() => _isListening = false);
-            // Optionally auto-send when they stop speaking:
-            // if (_controller.text.isNotEmpty) _sendMessage();
           }
         },
-        onError: (val) => print('onError: $val'),
       );
       if (available) {
-        // Stop any current AI speech so it doesn't hear itself
         _stopSpeaking();
         setState(() => _isListening = true);
         _speech.listen(
@@ -97,6 +98,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
 
   @override
   void dispose() {
+    _pulseController.dispose();
     flutterTts.stop();
     _controller.dispose();
     _scrollController.dispose();
@@ -116,8 +118,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
   }
 
   Future<void> _sendMessage() async {
-    if (_isLoading) return; // Prevent spamming / rate limiting
-    
+    if (_isLoading) return;
     String text = _controller.text.trim();
     if (text.isEmpty) return;
 
@@ -130,11 +131,10 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
 
     try {
       final response = await ApiService.chatWithBot(_messages);
-      
+
       if (response["status"] == "success" && response["reply"] != null) {
         String replyText = response["reply"];
-        
-        // Extract dynamically generated language code if present (e.g. [hi-IN])
+
         final langMatch = RegExp(r'^\[([-a-zA-Z]+)\]\s*').firstMatch(replyText);
         if (langMatch != null) {
           String langCode = langMatch.group(1)!;
@@ -142,27 +142,24 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
           await flutterTts.setLanguage(langCode);
         }
 
-        // Check for the completion trigger from Gemini
         if (replyText.startsWith("[FIR_COMPLETE]")) {
           String finalDescription = replyText.replaceFirst("[FIR_COMPLETE]", "").trim();
-          
-          // Re-extract language code just in case it came after the complete tag instead
+
           final finalLangMatch = RegExp(r'^\[([-a-zA-Z]+)\]\s*').firstMatch(finalDescription);
           if (finalLangMatch != null) {
             finalDescription = finalDescription.substring(finalLangMatch.end).trim();
           }
 
-          await _stopSpeaking(); // Stop any speech on transition
-          
+          await _stopSpeaking();
+
           try {
-            // Call generateFIR just to extract the NLP firData payload
             final genResponse = await ApiService.generateFIR(finalDescription);
             if (mounted) {
               Navigator.pushReplacement(
                 context,
                 MaterialPageRoute(
                   builder: (context) => ResultScreen(
-                    firText: finalDescription, // We use the Gemini text, not the hardcoded backend text
+                    firText: finalDescription,
                     firData: genResponse["fir_data"] ?? {},
                     description: finalDescription,
                     email: widget.email,
@@ -171,7 +168,6 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
               );
             }
           } catch (e) {
-            // Fallback if backend parsing fails
             if (mounted) {
               Navigator.pushReplacement(
                 context,
@@ -192,38 +188,86 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
           _messages.add({"role": "model", "text": replyText});
         });
         _scrollToBottom();
-        _speak(replyText); // Read AI reply aloud
+        _speak(replyText);
       } else {
         _showError(response["message"] ?? "Failed to get response");
       }
     } catch (e) {
       _showError("Error connecting to AI: $e");
     } finally {
-      setState(() {
-        _isLoading = false;
-      });
-      _scrollToBottom();
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+        _scrollToBottom();
+      }
     }
   }
 
   void _showError(String message) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), backgroundColor: Colors.red),
+      SnackBar(
+        content: Text(message),
+        backgroundColor: const Color(0xFFEF4444),
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
-        title: Text("ai_assistant_title".tr),
-        backgroundColor: const Color(0xFF0A0A0A), // Black
+        backgroundColor: const Color(0xFF0B0F19),
+        elevation: 0,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Color(0xFFF5B82A), size: 20),
+          onPressed: () => Navigator.pop(context),
+        ),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF5B82A).withValues(alpha: 0.15),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.smart_toy_rounded, color: Color(0xFFF5B82A), size: 18),
+            ),
+            const SizedBox(width: 10),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  "ai_assistant_title".tr,
+                  style: const TextStyle(
+                    fontFamily: 'Outfit',
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.white,
+                  ),
+                ),
+                Row(
+                  children: const [
+                    CircleAvatar(radius: 3.5, backgroundColor: Color(0xFF10B981)),
+                    SizedBox(width: 4),
+                    Text(
+                      "Sec. 173 BNSS • BNS 2023",
+                      style: TextStyle(fontSize: 11, color: Color(0xFF94A3B8)),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        ),
         actions: [
           IconButton(
             icon: Icon(
-              _isMuted ? Icons.volume_off : Icons.volume_up,
-              color: Colors.white,
+              _isMuted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+              color: _isMuted ? Colors.white38 : const Color(0xFFF5B82A),
+              size: 22,
             ),
             onPressed: () {
               setState(() {
@@ -231,16 +275,18 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
                 if (_isMuted) _stopSpeaking();
               });
             },
-            tooltip: 'Toggle AI Voice',
-          )
+            tooltip: 'Toggle Voice Audio',
+          ),
+          const SizedBox(width: 8),
         ],
       ),
       body: Column(
         children: [
+          // Chat Messages Area
           Expanded(
             child: ListView.builder(
               controller: _scrollController,
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
               itemCount: _messages.length,
               itemBuilder: (context, index) {
                 final msg = _messages[index];
@@ -250,87 +296,193 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
                   alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
                   child: Container(
                     margin: const EdgeInsets.only(bottom: 12),
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                    decoration: BoxDecoration(
-                    color: isUser ? const Color(0xFF261A05) : const Color(0xFF140F05), // Brown-Black
-                      borderRadius: BorderRadius.only(
-                        topLeft: const Radius.circular(16),
-                        topRight: const Radius.circular(16),
-                        bottomLeft: isUser ? const Radius.circular(16) : Radius.zero,
-                        bottomRight: isUser ? Radius.zero : const Radius.circular(16),
-                      ),
-                    ),
                     constraints: BoxConstraints(
-                      maxWidth: MediaQuery.of(context).size.width * 0.75,
+                      maxWidth: MediaQuery.of(context).size.width * 0.78,
                     ),
-                    child: Text(
-                      msg["text"] ?? "",
-                      style: const TextStyle(fontSize: 15, height: 1.4, color: Colors.white),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (!isUser) ...[
+                          Container(
+                            margin: const EdgeInsets.only(top: 2, right: 8),
+                            padding: const EdgeInsets.all(5),
+                            decoration: const BoxDecoration(
+                              color: Color(0xFF0B0F19),
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(Icons.smart_toy_rounded, color: Color(0xFFF5B82A), size: 14),
+                          ),
+                        ],
+                        Flexible(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                            decoration: BoxDecoration(
+                              color: isUser ? const Color(0xFF0B0F19) : Colors.white,
+                              borderRadius: BorderRadius.only(
+                                topLeft: const Radius.circular(16),
+                                topRight: const Radius.circular(16),
+                                bottomLeft: isUser ? const Radius.circular(16) : const Radius.circular(4),
+                                bottomRight: isUser ? const Radius.circular(4) : const Radius.circular(16),
+                              ),
+                              border: Border.all(
+                                color: isUser
+                                    ? const Color(0xFFF5B82A).withValues(alpha: 0.3)
+                                    : const Color(0xFFE2E8F0),
+                                width: 1,
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.03),
+                                  blurRadius: 8,
+                                  offset: const Offset(0, 2),
+                                ),
+                              ],
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  msg["text"] ?? "",
+                                  style: TextStyle(
+                                    fontSize: 14.5,
+                                    height: 1.45,
+                                    color: isUser ? Colors.white : const Color(0xFF0F172A),
+                                  ),
+                                ),
+                                if (!isUser) ...[
+                                  const SizedBox(height: 6),
+                                  GestureDetector(
+                                    onTap: () => _speak(msg["text"] ?? ""),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: const [
+                                        Icon(Icons.volume_up_outlined, size: 14, color: Color(0xFF94A3B8)),
+                                        SizedBox(width: 4),
+                                        Text(
+                                          "Listen",
+                                          style: TextStyle(fontSize: 11, color: Color(0xFF94A3B8), fontWeight: FontWeight.w600),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 );
               },
             ),
           ),
+
+          // Loading indicator
           if (_isLoading)
-            const Padding(
-              padding: EdgeInsets.all(8.0),
-              child: CircularProgressIndicator(),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: Row(
+                children: [
+                  const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(color: Color(0xFFF5B82A), strokeWidth: 2),
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    "AI Assistant is analyzing...",
+                    style: TextStyle(fontSize: 12, color: Colors.grey[600], fontStyle: FontStyle.italic),
+                  ),
+                ],
+              ),
             ),
+
+          // Input Bar
           Container(
-            padding: const EdgeInsets.all(8.0),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
               color: Colors.white,
+              border: const Border(
+                top: BorderSide(color: Color(0xFFE2E8F0), width: 1),
+              ),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withOpacity(0.05),
+                  color: Colors.black.withValues(alpha: 0.03),
+                  blurRadius: 10,
                   offset: const Offset(0, -2),
-                  blurRadius: 5,
-                )
+                ),
               ],
             ),
-            child: Row(
-              children: [
-                // Mic button
-                GestureDetector(
-                  onTap: _listen,
-                  child: CircleAvatar(
-                    backgroundColor: _isListening ? Colors.red : Colors.grey[200],
-                    child: Icon(
-                      _isListening ? Icons.mic : Icons.mic_none,
-                      color: _isListening ? Colors.white : const Color(0xFFF5B82A), // Gold
+            child: SafeArea(
+              child: Row(
+                children: [
+                  // Mic button with pulsing indicator
+                  GestureDetector(
+                    onTap: _listen,
+                    child: AnimatedBuilder(
+                      animation: _pulseController,
+                      builder: (context, child) {
+                        return Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: _isListening
+                                ? const Color(0xFFEF4444).withValues(alpha: 0.2 + (_pulseController.value * 0.1))
+                                : const Color(0xFFF1F5F9),
+                            shape: BoxShape.circle,
+                            border: _isListening
+                                ? Border.all(color: const Color(0xFFEF4444), width: 2)
+                                : null,
+                          ),
+                          child: Icon(
+                            _isListening ? Icons.mic_rounded : Icons.mic_none_rounded,
+                            color: _isListening ? const Color(0xFFEF4444) : const Color(0xFF0F172A),
+                            size: 22,
+                          ),
+                        );
+                      },
                     ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: TextField(
-                    controller: _controller,
-                    textInputAction: TextInputAction.send,
-                    onSubmitted: (_) => _sendMessage(),
-                    decoration: InputDecoration(
-                      hintText: "type_message".tr,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(24),
-                        borderSide: BorderSide.none,
+                  const SizedBox(width: 8),
+
+                  // Message Input
+                  Expanded(
+                    child: TextField(
+                      controller: _controller,
+                      textInputAction: TextInputAction.send,
+                      onSubmitted: (_) => _sendMessage(),
+                      style: const TextStyle(fontSize: 14.5, color: Color(0xFF0F172A)),
+                      decoration: InputDecoration(
+                        hintText: "type_message".tr,
+                        hintStyle: const TextStyle(fontSize: 14, color: Color(0xFF94A3B8)),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(24),
+                          borderSide: BorderSide.none,
+                        ),
+                        filled: true,
+                        fillColor: const Color(0xFFF8FAFC),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
                       ),
-                      filled: true,
-                      fillColor: Colors.grey[100],
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
                     ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                CircleAvatar(
-                  backgroundColor: const Color(0xFF261A05), // Brown-Black
-                  child: IconButton(
-                    icon: const Icon(Icons.send, color: Color(0xFFF5B82A)), // Gold
-                    onPressed: _isLoading ? null : _sendMessage,
+                  const SizedBox(width: 8),
+
+                  // Send button
+                  Container(
+                    decoration: const BoxDecoration(
+                      color: Color(0xFF0B0F19),
+                      shape: BoxShape.circle,
+                    ),
+                    child: IconButton(
+                      icon: const Icon(Icons.arrow_upward_rounded, color: Color(0xFFF5B82A), size: 20),
+                      onPressed: _isLoading ? null : _sendMessage,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          )
+          ),
         ],
       ),
     );

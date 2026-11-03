@@ -6,6 +6,9 @@ class PrimaryButton extends StatelessWidget {
   final bool isLoading;
   final IconData? icon;
   final Color? backgroundColor;
+  final Color? foregroundColor;
+  final double height;
+  final double borderRadius;
 
   const PrimaryButton({
     super.key,
@@ -14,53 +17,77 @@ class PrimaryButton extends StatelessWidget {
     this.isLoading = false,
     this.icon,
     this.backgroundColor,
+    this.foregroundColor,
+    this.height = 52,
+    this.borderRadius = 14,
   });
 
   @override
   Widget build(BuildContext context) {
+    final defaultBg = const Color(0xFFF5B82A); // TrueFile Gold
+    final bg = backgroundColor ?? defaultBg;
+    // Contrast foreground color based on background
+    final defaultFg = (bg.computeLuminance() > 0.5)
+        ? const Color(0xFF0B0F19)
+        : Colors.white;
+    final fg = foregroundColor ?? defaultFg;
+
+    final isEnabled = onPressed != null && !isLoading;
+
     return Container(
       width: double.infinity,
-      height: 56,
+      height: height,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: (backgroundColor ?? Theme.of(context).colorScheme.primary).withOpacity(0.3),
-            blurRadius: 12,
-            offset: const Offset(0, 6),
-          ),
-        ],
+        borderRadius: BorderRadius.circular(borderRadius),
+        boxShadow: isEnabled
+            ? [
+                BoxShadow(
+                  color: bg.withValues(alpha: 0.28),
+                  blurRadius: 14,
+                  offset: const Offset(0, 5),
+                ),
+              ]
+            : null,
       ),
       child: ElevatedButton(
         style: ElevatedButton.styleFrom(
-          backgroundColor: backgroundColor ?? Theme.of(context).colorScheme.secondary, // Gold
-          foregroundColor: Theme.of(context).colorScheme.primary, // Black Text
+          backgroundColor: bg,
+          foregroundColor: fg,
+          disabledBackgroundColor: bg.withValues(alpha: 0.6),
+          disabledForegroundColor: fg.withValues(alpha: 0.6),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(borderRadius),
           ),
           elevation: 0,
+          padding: const EdgeInsets.symmetric(horizontal: 20),
         ),
-        onPressed: isLoading ? null : onPressed,
+        onPressed: isEnabled ? onPressed : null,
         child: isLoading
             ? SizedBox(
-                height: 24,
-                width: 24,
-                child: CircularProgressIndicator(color: Theme.of(context).colorScheme.primary, strokeWidth: 3),
+                height: 22,
+                width: 22,
+                child: CircularProgressIndicator(color: fg, strokeWidth: 2.5),
               )
             : Row(
                 mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   if (icon != null) ...[
-                    Icon(icon, color: Theme.of(context).colorScheme.primary),
+                    Icon(icon, color: fg, size: 20),
                     const SizedBox(width: 8),
                   ],
-                  Text(
-                    text,
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 0.5,
-                      color: Theme.of(context).colorScheme.primary, // Black Text
+                  Flexible(
+                    child: Text(
+                      text,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: 'Outfit',
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.3,
+                        color: fg,
+                      ),
                     ),
                   ),
                 ],

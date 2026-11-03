@@ -75,19 +75,19 @@ class _NotificationsTabState extends State<NotificationsTab> {
         if (status == "Approved" || status == "Confirmed") {
           iconData = Icons.check_circle;
           iconColor = Colors.green;
-          bgColor = Colors.green.withOpacity(0.05);
+          bgColor = Colors.green.withValues(alpha: 0.05);
           title = "FIR Approved";
           subtitle = "Your FIR ($firId) submitted on $date has been approved by the police administration.";
         } else if (status == "Rejected") {
           iconData = Icons.error;
           iconColor = Colors.red;
-          bgColor = Colors.red.withOpacity(0.05);
+          bgColor = Colors.red.withValues(alpha: 0.05);
           title = "FIR Rejected";
           subtitle = "Your FIR ($firId) submitted on $date was rejected. Please tap to view and re-apply with valid details.";
         } else {
           iconData = Icons.access_time_filled;
           iconColor = Colors.orange;
-          bgColor = Colors.orange.withOpacity(0.05);
+          bgColor = Colors.orange.withValues(alpha: 0.05);
           title = "FIR Pending Review";
           subtitle = "Your FIR ($firId) submitted on $date is currently under review by the administration.";
         }
@@ -97,7 +97,7 @@ class _NotificationsTabState extends State<NotificationsTab> {
           decoration: BoxDecoration(
             color: bgColor,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: iconColor.withOpacity(0.3)),
+            border: Border.all(color: iconColor.withValues(alpha: 0.3)),
           ),
           child: Material(
             color: Colors.transparent,

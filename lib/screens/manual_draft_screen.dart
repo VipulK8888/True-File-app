@@ -2,10 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 
 import '../services/api_service.dart';
-import '../widgets/custom_text_field.dart';
 import '../widgets/primary_button.dart';
 import '../widgets/glass_card.dart';
-import 'chatbot_screen.dart';
 import 'profile_screen.dart';
 import '../utils/localization.dart';
 
@@ -24,14 +22,14 @@ class ManualDraftScreen extends StatefulWidget {
 }
 
 class _ManualDraftScreenState extends State<ManualDraftScreen> with SingleTickerProviderStateMixin {
-  TextEditingController originalController = TextEditingController();
-  TextEditingController englishController = TextEditingController();
+  final TextEditingController originalController = TextEditingController();
+  final TextEditingController englishController = TextEditingController();
 
   late stt.SpeechToText speech;
   bool isListening = false;
   bool isGenerating = false;
+  bool isTranslating = false;
 
-  // Animation controller for mic pulsing effect
   late AnimationController _pulseController;
   bool _isProfileComplete = false;
 
@@ -40,8 +38,8 @@ class _ManualDraftScreenState extends State<ManualDraftScreen> with SingleTicker
     super.initState();
     speech = stt.SpeechToText();
     _pulseController = AnimationController(
-       vsync: this,
-       duration: const Duration(seconds: 1),
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
     )..repeat(reverse: true);
     _checkProfileStatus();
   }
@@ -49,11 +47,14 @@ class _ManualDraftScreenState extends State<ManualDraftScreen> with SingleTicker
   @override
   void dispose() {
     _pulseController.dispose();
+    originalController.dispose();
+    englishController.dispose();
     super.dispose();
   }
 
   Future<void> _checkProfileStatus() async {
     final res = await ApiService.getProfile(widget.email);
+    if (!mounted) return;
     if (res["status"] == "success") {
       final p = res["profile"] as Map;
       final bool complete =
@@ -61,40 +62,50 @@ class _ManualDraftScreenState extends State<ManualDraftScreen> with SingleTicker
           (p["aadhaar_id"] ?? "").toString().isNotEmpty &&
           (p["pan_id"] ?? "").toString().isNotEmpty &&
           (p["dob"] ?? "").isNotEmpty && (p["phone"] ?? "").isNotEmpty;
-      if (mounted) setState(() => _isProfileComplete = complete);
+      setState(() => _isProfileComplete = complete);
     } else {
-      if (mounted) setState(() => _isProfileComplete = false);
+      setState(() => _isProfileComplete = false);
     }
   }
 
-  // ==============================
-  // 🎤 START / STOP LISTENING
-  // ==============================
   void toggleListening() async {
     if (!isListening) {
       try {
         bool available = await speech.initialize(
-          onError: (val) => print('onError: $val'),
-          onStatus: (val) => print('onStatus: $val'),
+          onStatus: (val) {
+            if (val == 'done' || val == 'notListening') {
+              if (mounted) setState(() => isListening = false);
+            }
+          },
         );
         if (available) {
+          if (!mounted) return;
           setState(() => isListening = true);
           speech.listen(
             onResult: (result) {
+              if (!mounted) return;
               setState(() {
                 originalController.text = result.recognizedWords;
               });
             },
-            localeId: "hi_IN", // Force Hindi Recognition
+            localeId: "hi_IN",
           );
         } else {
+          if (!mounted) return;
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text("Speech recognition not available or permission denied.")),
+            const SnackBar(
+              content: Text("Microphone access is unavailable or denied."),
+              backgroundColor: Color(0xFFEF4444),
+            ),
           );
         }
       } catch (e) {
+        if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("Microphone access is required.")),
+          const SnackBar(
+            content: Text("Microphone access is required for dictation."),
+            backgroundColor: Color(0xFFEF4444),
+          ),
         );
       }
     } else {
@@ -103,21 +114,18 @@ class _ManualDraftScreenState extends State<ManualDraftScreen> with SingleTicker
     }
   }
 
-  // ==============================
-  // 🌍 TRANSLATE
-  // ==============================
-  bool isTranslating = false;
-
   void translateText() async {
     String text = originalController.text.trim();
     if (text.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Please enter or speak incident details first.")),
+        const SnackBar(
+          content: Text("Please enter or dictate incident details first."),
+          backgroundColor: Color(0xFFF59E0B),
+        ),
       );
       return;
     }
-    
-    // Stop mic if running to avoid conflicts
+
     if (isListening) {
       speech.stop();
       setState(() => isListening = false);
@@ -127,39 +135,55 @@ class _ManualDraftScreenState extends State<ManualDraftScreen> with SingleTicker
 
     try {
       String translated = await ApiService.translate(text);
-      if(mounted){
+      if (mounted) {
         setState(() {
           englishController.text = translated;
           isTranslating = false;
         });
       }
     } catch (e) {
-       if(mounted){
-          setState(() => isTranslating = false);
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text("Translation Failed. Server might be down.")),
-          );
-       }
+      if (mounted) {
+        setState(() => isTranslating = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text("Translation failed. Please check network connection."),
+            backgroundColor: Color(0xFFEF4444),
+          ),
+        );
+      }
     }
   }
 
-  // ==============================
-  // 📄 GENERATE FIR
-  // ==============================
   void generateFIR() async {
     if (!_isProfileComplete) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text("Please complete your profile and verify your Aadhaar & PAN card before filing an FIR."),
-          backgroundColor: Colors.orange,
-          duration: Duration(seconds: 4),
+        SnackBar(
+          content: const Text("Identity verification required: Please upload Aadhaar & PAN card in your profile first."),
+          backgroundColor: const Color(0xFFD97706),
+          action: SnackBarAction(
+            label: "Verify",
+            textColor: Colors.white,
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => ProfileScreen(email: widget.email, name: widget.name),
+                ),
+              ).then((_) => _checkProfileStatus());
+            },
+          ),
+          duration: const Duration(seconds: 4),
         ),
       );
       return;
     }
-    if (englishController.text.isEmpty) {
+
+    if (englishController.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Please translate the incident to English first.")),
+        const SnackBar(
+          content: Text("Please translate the incident statement to English first."),
+          backgroundColor: Color(0xFFF59E0B),
+        ),
       );
       return;
     }
@@ -172,14 +196,17 @@ class _ManualDraftScreenState extends State<ManualDraftScreen> with SingleTicker
     setState(() => isGenerating = true);
 
     try {
-      var response = await ApiService.generateFIR(englishController.text);
-      
-      if(!mounted) return;
+      var response = await ApiService.generateFIR(englishController.text.trim());
+
+      if (!mounted) return;
       setState(() => isGenerating = false);
 
       if (response["fir_draft"] == null) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("FIR generation failed. Check API response.")),
+          const SnackBar(
+            content: Text("FIR generation failed. Please try again."),
+            backgroundColor: Color(0xFFEF4444),
+          ),
         );
         return;
       }
@@ -190,289 +217,300 @@ class _ManualDraftScreenState extends State<ManualDraftScreen> with SingleTicker
         arguments: {
           "firText": response["fir_draft"],
           "firData": response["fir_data"] ?? {},
-          "description": englishController.text,
+          "description": englishController.text.trim(),
           "email": widget.email,
         },
       );
     } catch (e) {
-      if(!mounted) return;
+      if (!mounted) return;
       setState(() => isGenerating = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Server Error: Cannot connect to backend.")),
+        const SnackBar(
+          content: Text("Server Error: Unable to process FIR draft."),
+          backgroundColor: Color(0xFFEF4444),
+        ),
       );
     }
   }
 
-  // ==============================
-  // UI
-  // ==============================
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
-        leading: GestureDetector(
-          onTap: () async {
-            final result = await Navigator.push<bool>(
-              context,
-              MaterialPageRoute(
-                builder: (_) => ProfileScreen(email: widget.email, name: widget.name),
-              ),
-            );
-            // Refresh profile status after returning
-            _checkProfileStatus();
-          },
-          child: Padding(
-            padding: const EdgeInsets.all(6.0),
-            child: Stack(
-              alignment: Alignment.bottomRight,
-              children: [
-                Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white, width: 2),
-                    boxShadow: [
-                      BoxShadow(color: Colors.black38, blurRadius: 4, offset: const Offset(0, 2)),
-                    ],
-                    gradient: LinearGradient(
-                      colors: [
-                        Theme.of(context).colorScheme.primary,
-                        Theme.of(context).colorScheme.secondary,
-                      ],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                  ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    widget.name.isNotEmpty ? widget.name[0].toUpperCase() : '?',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 18,
-                    ),
-                  ),
-                ),
-                if (_isProfileComplete)
-                  Container(
-                    width: 13,
-                    height: 13,
-                    decoration: BoxDecoration(
-                      color: Colors.green,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: Colors.white, width: 1.5),
-                    ),
-                  ),
-              ],
-            ),
+        backgroundColor: const Color(0xFF0B0F19),
+        elevation: 0,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Color(0xFFF5B82A), size: 20),
+          onPressed: () => Navigator.pop(context),
+        ),
+        title: Text(
+          "manual_title".tr,
+          style: const TextStyle(
+            fontFamily: 'Outfit',
+            fontWeight: FontWeight.bold,
+            color: Color(0xFFF5B82A),
           ),
         ),
-        title: Text("manual_title".tr, style: const TextStyle(fontWeight: FontWeight.bold)),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.logout, color: Colors.white),
-            tooltip: 'Logout',
-            onPressed: () {
-              Navigator.pushReplacementNamed(context, "/login");
-            },
-          ),
-        ],
       ),
-      body: _buildDraftTab(context),
-    );
-  }
-
-  Widget _buildDraftTab(BuildContext context) {
-    return SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Welcome Header
-            Text(
-              "${"welcome_user".tr}, ${widget.name}",
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                color: Theme.of(context).colorScheme.primary,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              "describe_incident".tr,
-              style: TextStyle(color: Colors.grey[600]),
-            ),
-            const SizedBox(height: 32),
-
-            // AI Chatbot Banner
-            InkWell(
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (context) => ChatbotScreen(email: widget.email, userName: widget.name)),
-                );
-              },
-              borderRadius: BorderRadius.circular(16),
-              child: Container(
-                padding: const EdgeInsets.all(20),
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Step Instruction Card
+              Container(
+                padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  gradient: const LinearGradient(colors: [Colors.blueAccent, Colors.lightBlue]),
+                  color: Colors.white,
                   borderRadius: BorderRadius.circular(16),
-                  boxShadow: [
-                    BoxShadow(color: Colors.blueAccent.withOpacity(0.3), blurRadius: 10, offset: const Offset(0, 4))
-                  ]
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
                 ),
                 child: Row(
                   children: [
-                    const Icon(Icons.smart_toy, color: Colors.white, size: 36),
-                    const SizedBox(width: 16),
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF5B82A).withValues(alpha: 0.2),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(Icons.description_outlined, color: Color(0xFF0F172A), size: 20),
+                    ),
+                    const SizedBox(width: 12),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text("not_sure_write".tr, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
-                          const SizedBox(height: 4),
-                          Text("chat_with_ai".tr, style: const TextStyle(color: Colors.white70, fontSize: 13, height: 1.3)),
+                        children: const [
+                          Text(
+                            "Step-by-Step Manual Filing",
+                            style: TextStyle(
+                              fontFamily: 'Outfit',
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13,
+                              color: Color(0xFF0F172A),
+                            ),
+                          ),
+                          SizedBox(height: 2),
+                          Text(
+                            "Dictate or type what occurred. AI analyzes all 15 points and structures the report under Bharatiya Nyaya Sanhita (BNS 2023) & Sec. 173 BNSS.",
+                            style: TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
+                          ),
                         ],
                       ),
                     ),
-                    const Icon(Icons.arrow_forward_ios, color: Colors.white, size: 16),
                   ],
                 ),
               ),
-            ),
-            const SizedBox(height: 32),
 
-            Row(
-              children: [
-                const Expanded(child: Divider()),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Text("or".tr, style: TextStyle(color: Colors.grey[500], fontWeight: FontWeight.bold)),
-                ),
-                const Expanded(child: Divider()),
-              ],
-            ),
-            const SizedBox(height: 32),
+              const SizedBox(height: 20),
 
-            // Mic Area
-            Center(
-              child: GestureDetector(
-                onTap: toggleListening,
-                child: AnimatedBuilder(
-                  animation: _pulseController,
-                  builder: (context, child) {
-                    return Container(
-                      padding: EdgeInsets.all(isListening ? 20 + (_pulseController.value * 10) : 20),
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: isListening 
-                            ? Colors.red.withOpacity(0.2) 
-                            : Theme.of(context).colorScheme.primary.withOpacity(0.1),
-                      ),
-                      child: Container(
-                        padding: const EdgeInsets.all(24),
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: isListening ? Colors.red : Theme.of(context).colorScheme.primary,
-                          boxShadow: isListening ? [
-                            BoxShadow(
-                              color: Colors.red.withOpacity(0.5),
-                              blurRadius: 20,
-                              spreadRadius: _pulseController.value * 10,
-                            )
-                          ] : null,
+              // Step 1: Input in Native Language
+              GlassCard(
+                padding: const EdgeInsets.all(18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Row(
+                          children: const [
+                            CircleAvatar(
+                              radius: 11,
+                              backgroundColor: Color(0xFF0B0F19),
+                              child: Text(
+                                "1",
+                                style: TextStyle(color: Color(0xFFF5B82A), fontSize: 11, fontWeight: FontWeight.bold),
+                              ),
+                            ),
+                            SizedBox(width: 8),
+                            Text(
+                              "Incident Statement",
+                              style: TextStyle(
+                                fontFamily: 'Outfit',
+                                fontWeight: FontWeight.bold,
+                                fontSize: 14,
+                                color: Color(0xFF0F172A),
+                              ),
+                            ),
+                          ],
                         ),
-                        child: Icon(
-                          isListening ? Icons.mic : Icons.mic_none,
-                          color: Colors.white,
-                          size: 48,
+                        // Voice dictation toggle
+                        GestureDetector(
+                          onTap: toggleListening,
+                          child: AnimatedBuilder(
+                            animation: _pulseController,
+                            builder: (context, child) {
+                              return Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                decoration: BoxDecoration(
+                                  color: isListening
+                                      ? const Color(0xFFEF4444).withValues(alpha: 0.15)
+                                      : const Color(0xFFF1F5F9),
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(
+                                    color: isListening ? const Color(0xFFEF4444) : const Color(0xFFCBD5E1),
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      isListening ? Icons.mic_rounded : Icons.mic_none_rounded,
+                                      size: 15,
+                                      color: isListening ? const Color(0xFFEF4444) : const Color(0xFF0F172A),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      isListening ? "Listening..." : "Dictate",
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: isListening ? const Color(0xFFEF4444) : const Color(0xFF0F172A),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: originalController,
+                      maxLines: 5,
+                      style: const TextStyle(fontSize: 14, height: 1.4, color: Color(0xFF0F172A)),
+                      decoration: InputDecoration(
+                        hintText: "type_speak_hint".tr,
+                        hintStyle: const TextStyle(fontSize: 13, color: Color(0xFF94A3B8)),
+                        filled: true,
+                        fillColor: const Color(0xFFF8FAFC),
+                        contentPadding: const EdgeInsets.all(14),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: const BorderSide(color: Color(0xFFF5B82A), width: 1.5),
                         ),
                       ),
-                    );
-                  },
+                    ),
+                    const SizedBox(height: 12),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: ElevatedButton.icon(
+                        onPressed: isTranslating ? null : translateText,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF0B0F19),
+                          foregroundColor: const Color(0xFFF5B82A),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                          elevation: 0,
+                        ),
+                        icon: isTranslating
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(color: Color(0xFFF5B82A), strokeWidth: 2),
+                              )
+                            : const Icon(Icons.translate_rounded, size: 16),
+                        label: Text(
+                          isTranslating ? "Translating..." : "translate_btn".tr,
+                          style: const TextStyle(
+                            fontFamily: 'Outfit',
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ),
-            const SizedBox(height: 16),
-            Center(
-              child: Text(
-                isListening ? "listening_tap".tr : "tap_speak".tr,
-                style: TextStyle(
-                  color: isListening ? Colors.red : Theme.of(context).colorScheme.primary,
-                  fontWeight: FontWeight.bold,
+
+              const SizedBox(height: 16),
+
+              // Step 2: English Translation
+              GlassCard(
+                padding: const EdgeInsets.all(18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: const [
+                        CircleAvatar(
+                          radius: 11,
+                          backgroundColor: Color(0xFF0B0F19),
+                          child: Text(
+                            "2",
+                            style: TextStyle(color: Color(0xFFF5B82A), fontSize: 11, fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                        SizedBox(width: 8),
+                        Text(
+                          "Legal English Representation",
+                          style: TextStyle(
+                            fontFamily: 'Outfit',
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14,
+                            color: Color(0xFF0F172A),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: englishController,
+                      maxLines: 5,
+                      style: const TextStyle(fontSize: 14, height: 1.4, color: Color(0xFF0F172A)),
+                      decoration: InputDecoration(
+                        hintText: "translation_hint".tr,
+                        hintStyle: const TextStyle(fontSize: 13, color: Color(0xFF94A3B8)),
+                        filled: true,
+                        fillColor: const Color(0xFFF8FAFC),
+                        contentPadding: const EdgeInsets.all(14),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: const BorderSide(color: Color(0xFFF5B82A), width: 1.5),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ),
-            const SizedBox(height: 32),
 
-            // Text Fields
-            GlassCard(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                   Row(
-                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                     children: [
-                       Expanded(child: Text("incident_desc".tr, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold))),
-                       ElevatedButton.icon(
-                         onPressed: isTranslating ? null : translateText,
-                         style: ElevatedButton.styleFrom(
-                           backgroundColor: const Color(0xFF0A0A0A), // Solid Black
-                           foregroundColor: const Color(0xFFF5B82A), // Gold Text 
-                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                           elevation: 3,
-                           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                         ),
-                         icon: isTranslating 
-                            ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(color: Color(0xFFF5B82A), strokeWidth: 2)) 
-                            : const Icon(Icons.g_translate, size: 18),
-                         label: Text("translate_btn".tr, style: const TextStyle(fontWeight: FontWeight.bold)),
-                       ),
-                     ],
-                   ),
-                   const SizedBox(height: 12),
-                   CustomTextField(
-                     controller: originalController,
-                     labelText: "type_speak_hint".tr,
-                     maxLines: 4,
-                   ),
-                ],
+              const SizedBox(height: 24),
+
+              // Step 3: Generate Action
+              PrimaryButton(
+                onPressed: generateFIR,
+                text: "generate_fir_draft".tr,
+                icon: Icons.assignment_outlined,
+                isLoading: isGenerating,
+                backgroundColor: const Color(0xFF10B981), // Emerald Green
               ),
-            ),
 
-            const SizedBox(height: 16),
-
-            GlassCard(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                   Text("translated_english".tr, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
-                   const SizedBox(height: 12),
-                   CustomTextField(
-                     controller: englishController,
-                     labelText: "translation_hint".tr,
-                     maxLines: 4,
-                     prefixIcon: Icons.translate,
-                   ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 32),
-
-            PrimaryButton(
-              onPressed: generateFIR,
-              text: "generate_fir_draft".tr,
-              icon: Icons.article_outlined,
-              isLoading: isGenerating,
-              backgroundColor: const Color(0xFF10B981), // Emerald green
-            ),
-            
-            const SizedBox(height: 24),
-          ],
+              const SizedBox(height: 24),
+            ],
+          ),
         ),
-      );
+      ),
+    );
   }
 }

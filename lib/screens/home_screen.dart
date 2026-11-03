@@ -1,11 +1,14 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../services/api_service.dart';
+import '../services/security_service.dart';
 import 'manual_draft_screen.dart';
 import 'chatbot_screen.dart';
 import 'history_screen.dart';
 import 'profile_screen.dart';
+import 'security_settings_screen.dart';
 import '../utils/localization.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -24,6 +27,7 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   bool _isProfileComplete = false;
+  bool _isLoadingProfile = true;
 
   @override
   void initState() {
@@ -32,101 +36,168 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _checkProfileStatus() async {
+    // 1. Load local profile image first for instant rendering
+    await SecurityService.getProfileImage(widget.email);
+
     final res = await ApiService.getProfile(widget.email);
+    if (!mounted) return;
     if (res["status"] == "success") {
       final p = res["profile"] as Map;
+
+      // Sync server image into local notifier if not yet cached
+      final serverImg = p["profile_image"] ?? p["photo_url"];
+      if (serverImg != null && serverImg.toString().isNotEmpty) {
+        if (SecurityService.profileImageNotifier.value == null) {
+          await SecurityService.saveProfileImage(widget.email, serverImg.toString());
+        }
+      }
+
       final bool complete =
           (p["aadhaar_verified"] == true) && (p["pan_verified"] == true) &&
           (p["aadhaar_id"] ?? "").toString().isNotEmpty &&
           (p["pan_id"] ?? "").toString().isNotEmpty &&
           (p["dob"] ?? "").isNotEmpty && (p["phone"] ?? "").isNotEmpty;
-      if (mounted) setState(() => _isProfileComplete = complete);
+      setState(() {
+        _isProfileComplete = complete;
+        _isLoadingProfile = false;
+      });
     } else {
-      if (mounted) setState(() => _isProfileComplete = false);
+      setState(() {
+        _isProfileComplete = false;
+        _isLoadingProfile = false;
+      });
     }
   }
 
   Future<void> _callSOS(BuildContext context) async {
-    final Uri url = Uri.parse('tel:100'); // Central Emergency Number in India
+    final Uri url = Uri.parse('tel:100');
     if (await canLaunchUrl(url)) {
       await launchUrl(url);
     } else {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("Action not supported on this device. Please dial 100 manually.")),
+          const SnackBar(
+            content: Text("Emergency call not supported on this device. Please dial 100 manually."),
+            backgroundColor: Color(0xFFEF4444),
+          ),
         );
       }
     }
   }
 
-  Widget _buildListButton({
-    required String title,
-    required String subtitle,
-    required IconData icon,
-    required List<Color> gradientColors,
-    required VoidCallback onTap,
-  }) {
-    return Card(
-      elevation: 4,
-      margin: const EdgeInsets.only(bottom: 16),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      shadowColor: gradientColors.last.withOpacity(0.3),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
-        child: Container(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            gradient: LinearGradient(
-              colors: gradientColors,
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-          ),
+  void _showLanguageBottomSheet() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) {
+        return SafeArea(
           child: Padding(
-            padding: const EdgeInsets.all(20.0),
-            child: Row(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.2),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(icon, size: 36, color: Colors.white),
-                ),
-                const SizedBox(width: 20),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(
-                        title,
-                        style: const TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFFF5B82A), // Gold text
-                        ),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      "choose_lang".tr,
+                      style: const TextStyle(
+                        fontFamily: 'Outfit',
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
                       ),
-                      const SizedBox(height: 6),
-                      Text(
-                        subtitle,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          color: Colors.white70,
-                          height: 1.2,
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close, size: 20),
+                      onPressed: () => Navigator.pop(ctx),
+                    ),
+                  ],
                 ),
-                const Icon(Icons.arrow_forward_ios, color: Color(0xFFF5B82A), size: 20),
+                const SizedBox(height: 12),
+                _langOptionTile("English", "en", "Default (India)"),
+                _langOptionTile("हिंदी (Hindi)", "hi", "भारतीय राजभाषा"),
+                _langOptionTile("मराठी (Marathi)", "mr", "महाराष्ट्र राज्यभाषा"),
               ],
             ),
           ),
+        );
+      },
+    );
+  }
+
+  Widget _langOptionTile(String title, String code, String subtitle) {
+    return ValueListenableBuilder<String>(
+      valueListenable: AppLocals.currentLocale,
+      builder: (context, current, _) {
+        final isSelected = current == code;
+        return ListTile(
+          onTap: () {
+            AppLocals.changeLocale(code);
+            Navigator.pop(context);
+          },
+          leading: Icon(
+            isSelected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+            color: isSelected ? const Color(0xFF0F172A) : const Color(0xFF94A3B8),
+          ),
+          title: Text(
+            title,
+            style: TextStyle(
+              fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+              color: const Color(0xFF0F172A),
+            ),
+          ),
+          subtitle: Text(subtitle, style: const TextStyle(fontSize: 12, color: Color(0xFF64748B))),
+          tileColor: isSelected ? const Color(0xFFF1F5F9) : null,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        );
+      },
+    );
+  }
+
+  void _confirmLogout() {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text("Sign Out", style: TextStyle(fontWeight: FontWeight.bold)),
+        content: const Text("Are you sure you want to sign out of TrueFile?"),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text("Cancel", style: TextStyle(color: Color(0xFF64748B))),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFEF4444),
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            onPressed: () async {
+              Navigator.pop(ctx);
+              await SecurityService.clearUserSession();
+              if (mounted) {
+                Navigator.pushNamedAndRemoveUntil(context, "/login", (route) => false);
+              }
+            },
+            child: const Text("Sign Out"),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFallbackInitial() {
+    return Center(
+      child: Text(
+        widget.name.isNotEmpty ? widget.name[0].toUpperCase() : '?',
+        style: const TextStyle(
+          color: Color(0xFFF5B82A),
+          fontWeight: FontWeight.bold,
+          fontSize: 16,
         ),
       ),
     );
@@ -135,137 +206,605 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
-        leadingWidth: 70, // gives the avatar plenty of room on the left
-        leading: GestureDetector(
-          onTap: () async {
-            await Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => ProfileScreen(email: widget.email, name: widget.name),
-              ),
-            );
-            _checkProfileStatus(); // Check for completion badge upon returning
-          },
-          child: Center(
-            child: Padding(
-              padding: const EdgeInsets.only(left: 12.0),
-              child: Stack(
-                alignment: Alignment.bottomRight,
-                children: [
-                  Container(
-                    width: 42,
-                    height: 42,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(color: Colors.white, width: 2),
-                      boxShadow: const [
-                        BoxShadow(color: Colors.black38, blurRadius: 4, offset: Offset(0, 2)),
-                      ],
-                      gradient: LinearGradient(
-                        colors: [
-                          Theme.of(context).colorScheme.primary,
-                          Theme.of(context).colorScheme.secondary,
-                        ],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(
-                      widget.name.isNotEmpty ? widget.name[0].toUpperCase() : '?',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 18,
-                      ),
-                    ),
-                  ),
-                  if (_isProfileComplete)
+        backgroundColor: const Color(0xFF0B0F19),
+        elevation: 0,
+        leadingWidth: 64,
+        leading: Padding(
+          padding: const EdgeInsets.only(left: 16.0),
+          child: GestureDetector(
+            onTap: () async {
+              await Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => ProfileScreen(email: widget.email, name: widget.name),
+                ),
+              );
+              _checkProfileStatus();
+            },
+            child: ValueListenableBuilder<String?>(
+              valueListenable: SecurityService.profileImageNotifier,
+              builder: (context, profileImg, _) {
+                Widget avatarContent;
+                if (profileImg != null && profileImg.isNotEmpty) {
+                  if (profileImg.startsWith('http://') || profileImg.startsWith('https://')) {
+                    avatarContent = Image.network(
+                      profileImg,
+                      width: 40,
+                      height: 40,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => _buildFallbackInitial(),
+                    );
+                  } else {
+                    try {
+                      String cleanB64 = profileImg;
+                      if (cleanB64.contains(',')) {
+                        cleanB64 = cleanB64.split(',').last;
+                      }
+                      avatarContent = Image.memory(
+                        base64Decode(cleanB64),
+                        width: 40,
+                        height: 40,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => _buildFallbackInitial(),
+                      );
+                    } catch (_) {
+                      avatarContent = _buildFallbackInitial();
+                    }
+                  }
+                } else {
+                  avatarContent = _buildFallbackInitial();
+                }
+
+                return Stack(
+                  alignment: Alignment.bottomRight,
+                  children: [
                     Container(
-                      width: 13,
-                      height: 13,
+                      width: 40,
+                      height: 40,
                       decoration: BoxDecoration(
-                        color: Colors.green,
                         shape: BoxShape.circle,
-                        border: Border.all(color: Colors.white, width: 1.5),
+                        border: Border.all(color: const Color(0xFFF5B82A), width: 1.5),
+                        color: const Color(0xFF1E293B),
                       ),
+                      child: ClipOval(child: avatarContent),
                     ),
-                ],
-              ),
+                    if (_isProfileComplete)
+                      Container(
+                        width: 13,
+                        height: 13,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF10B981),
+                          shape: BoxShape.circle,
+                          border: Border.all(color: const Color(0xFF0B0F19), width: 2),
+                        ),
+                      ),
+                  ],
+                );
+              },
             ),
           ),
         ),
-        title: Text("dashboard".tr, style: const TextStyle(fontWeight: FontWeight.bold)),
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Image.asset("assets/images/logo.png", width: 22, height: 22),
+            const SizedBox(width: 8),
+            const Text(
+              "TrueFile",
+              style: TextStyle(
+                fontFamily: 'Outfit',
+                fontWeight: FontWeight.w700,
+                fontSize: 18,
+                color: Color(0xFFF5B82A),
+              ),
+            ),
+          ],
+        ),
         centerTitle: true,
         actions: [
-          IconButton(
-            icon: const Icon(Icons.logout, color: Colors.white),
-            tooltip: "logout".tr,
-            onPressed: () => Navigator.pushReplacementNamed(context, "/login"),
+          // Language selector chip
+          ValueListenableBuilder<String>(
+            valueListenable: AppLocals.currentLocale,
+            builder: (context, lang, _) {
+              return TextButton.icon(
+                onPressed: _showLanguageBottomSheet,
+                icon: const Icon(Icons.language_rounded, size: 16, color: Color(0xFFF5B82A)),
+                label: Text(
+                  lang.toUpperCase(),
+                  style: const TextStyle(
+                    color: Color(0xFFF5B82A),
+                    fontWeight: FontWeight.bold,
+                    fontSize: 12,
+                  ),
+                ),
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
+              );
+            },
           ),
+          IconButton(
+            icon: const Icon(Icons.logout_rounded, color: Colors.white70, size: 20),
+            tooltip: "logout".tr,
+            onPressed: _confirmLogout,
+          ),
+          const SizedBox(width: 8),
         ],
       ),
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(16.0),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 12.0),
-                child: Text(
-                  "Welcome, ${widget.name}",
-                  style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
-                    color: Theme.of(context).colorScheme.primary,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+              // Greeting Section
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  _buildListButton(
-                    title: "manual_draft".tr,
-                    subtitle: "manual_sub".tr,
-                    icon: Icons.edit_document,
-                    gradientColors: const [Color(0xFF261A05), Color(0xFF0A0A0A)], // Dark Bronze to Black
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => ManualDraftScreen(email: widget.email, name: widget.name)),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          "Welcome,",
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                            color: Colors.grey[600],
+                          ),
+                        ),
+                        Text(
+                          widget.name,
+                          style: const TextStyle(
+                            fontFamily: 'Outfit',
+                            fontSize: 22,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFF0F172A),
+                            letterSpacing: -0.2,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
                     ),
                   ),
-                  _buildListButton(
-                    title: "ai_draft".tr,
-                    subtitle: "ai_sub".tr,
-                    icon: Icons.smart_toy,
-                    gradientColors: const [Color(0xFF33240A), Color(0xFF140F05)], // Mid Bronze to Deep Bronze
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => ChatbotScreen(email: widget.email, userName: widget.name)),
+                  GestureDetector(
+                    onTap: () async {
+                      await Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => ProfileScreen(email: widget.email, name: widget.name),
+                        ),
+                      );
+                      _checkProfileStatus();
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: _isProfileComplete
+                            ? const Color(0xFF10B981).withValues(alpha: 0.12)
+                            : const Color(0xFFF59E0B).withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: _isProfileComplete
+                              ? const Color(0xFF10B981).withValues(alpha: 0.4)
+                              : const Color(0xFFF59E0B).withValues(alpha: 0.4),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            _isProfileComplete ? Icons.verified_user_rounded : Icons.pending_actions_rounded,
+                            size: 14,
+                            color: _isProfileComplete ? const Color(0xFF059669) : const Color(0xFFD97706),
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            _isProfileComplete ? "KYC Verified" : "KYC Pending",
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: _isProfileComplete ? const Color(0xFF059669) : const Color(0xFFD97706),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  _buildListButton(
-                    title: "history".tr,
-                    subtitle: "history_sub".tr,
-                    icon: Icons.history,
-                    gradientColors: const [Color(0xFF4D3812), Color(0xFF1A1306)], // Metallic Amber to Bronze
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => HistoryScreen(email: widget.email)),
-                    ),
-                  ),
-                  _buildListButton(
-                    title: "sos".tr,
-                    subtitle: "sos_sub".tr,
-                    icon: Icons.emergency,
-                    gradientColors: const [Color(0xFF991B1B), Color(0xFFDC2626)], // Deep Crimson
-                    onTap: () => _callSOS(context),
                   ),
                 ],
               ),
+
+              const SizedBox(height: 18),
+
+              // KYC Alert Banner (if not verified)
+              if (!_isLoadingProfile && !_isProfileComplete) ...[
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFFFBEB),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: const Color(0xFFFDE68A)),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF59E0B).withValues(alpha: 0.15),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(Icons.shield_outlined, color: Color(0xFFD97706), size: 20),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: const [
+                            Text(
+                              "Identity Verification Required",
+                              style: TextStyle(
+                                fontFamily: 'Outfit',
+                                fontSize: 13,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF92400E),
+                              ),
+                            ),
+                            SizedBox(height: 2),
+                            Text(
+                              "Upload Aadhaar and PAN in profile to enable 1-click FIR filing.",
+                              style: TextStyle(fontSize: 11, color: Color(0xFFB45309)),
+                            ),
+                          ],
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () async {
+                          await Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => ProfileScreen(email: widget.email, name: widget.name),
+                            ),
+                          );
+                          _checkProfileStatus();
+                        },
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: const Text(
+                          "Verify Now",
+                          style: TextStyle(
+                            fontFamily: 'Outfit',
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFFB45309),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 18),
+              ],
+
+              // HERO CARD: AI Draft FIR (The Highlight Feature)
+              Container(
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0B0F19), // Deep Obsidian
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(
+                    color: const Color(0xFFF5B82A).withValues(alpha: 0.35),
+                    width: 1.2,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.12),
+                      blurRadius: 18,
+                      offset: const Offset(0, 6),
+                    ),
+                  ],
+                ),
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => ChatbotScreen(email: widget.email, userName: widget.name),
+                        ),
+                      );
+                    },
+                    borderRadius: BorderRadius.circular(22),
+                    child: Padding(
+                      padding: const EdgeInsets.all(20.0),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFF5B82A).withValues(alpha: 0.15),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: const Icon(
+                                  Icons.auto_awesome_rounded,
+                                  color: Color(0xFFF5B82A),
+                                  size: 26,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            "ai_draft".tr,
+                                            style: const TextStyle(
+                                              fontFamily: 'Outfit',
+                                              fontSize: 17,
+                                              fontWeight: FontWeight.bold,
+                                              color: Colors.white,
+                                            ),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFF5B82A),
+                                            borderRadius: BorderRadius.circular(6),
+                                          ),
+                                          child: const Text(
+                                            "RECOMMENDED",
+                                            style: TextStyle(
+                                              fontSize: 9,
+                                              fontWeight: FontWeight.w800,
+                                              color: Color(0xFF0B0F19),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      "ai_sub".tr,
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        color: Color(0xFF94A3B8),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 14),
+                          const Text(
+                            "Speak or chat in your language. AI structures the official 15-point FIR report according to Section 173 B.N.S.S. (BNS 2023) automatically.",
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: Color(0xFFCBD5E1),
+                              height: 1.4,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF5B82A),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            alignment: Alignment.center,
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: const [
+                                Icon(Icons.mic_rounded, color: Color(0xFF0B0F19), size: 18),
+                                SizedBox(width: 8),
+                                Text(
+                                  "Start AI FIR Assistant",
+                                  style: TextStyle(
+                                    fontFamily: 'Outfit',
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF0B0F19),
+                                  ),
+                                ),
+                                SizedBox(width: 6),
+                                Icon(Icons.arrow_forward_rounded, color: Color(0xFF0B0F19), size: 16),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: 22),
+
+              // Section Title: Quick Actions
+              const Text(
+                "Quick Services",
+                style: TextStyle(
+                  fontFamily: 'Outfit',
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                  color: Color(0xFF0F172A),
+                ),
+              ),
+              const SizedBox(height: 12),
+
+              // 2x2 Services Grid
+              Row(
+                children: [
+                  Expanded(
+                    child: _buildServiceCard(
+                      title: "manual_draft".tr,
+                      subtitle: "manual_sub".tr,
+                      icon: Icons.edit_note_rounded,
+                      iconBg: const Color(0xFFEFF6FF),
+                      iconColor: const Color(0xFF2563EB),
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => ManualDraftScreen(email: widget.email, name: widget.name),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _buildServiceCard(
+                      title: "history".tr,
+                      subtitle: "history_sub".tr,
+                      icon: Icons.folder_shared_outlined,
+                      iconBg: const Color(0xFFF0FDF4),
+                      iconColor: const Color(0xFF16A34A),
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => HistoryScreen(email: widget.email),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: _buildServiceCard(
+                      title: "Security & Locks",
+                      subtitle: "Face, PIN, Fingerprint",
+                      icon: Icons.shield_rounded,
+                      iconBg: const Color(0xFFFEF3C7),
+                      iconColor: const Color(0xFFD97706),
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => SecuritySettingsScreen(email: widget.email, name: widget.name),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _buildServiceCard(
+                      title: "Emergency SOS",
+                      subtitle: "Direct Call Police 100",
+                      icon: Icons.emergency_rounded,
+                      iconBg: const Color(0xFFFEF2F2),
+                      iconColor: const Color(0xFFDC2626),
+                      borderColor: const Color(0xFFFCA5A5).withValues(alpha: 0.6),
+                      onTap: () => _callSOS(context),
+                    ),
+                  ),
+                ],
+              ),
+
+              const SizedBox(height: 24),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildServiceCard({
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required Color iconBg,
+    required Color iconColor,
+    required VoidCallback onTap,
+    Color? borderColor,
+  }) {
+    return Container(
+      height: 138,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: borderColor ?? const Color(0xFFE2E8F0),
+          width: 1.2,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.03),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(18),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: iconBg,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(icon, color: iconColor, size: 22),
+                ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontFamily: 'Outfit',
+                        fontSize: 14,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF0F172A),
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: Color(0xFF64748B),
+                        height: 1.2,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),
