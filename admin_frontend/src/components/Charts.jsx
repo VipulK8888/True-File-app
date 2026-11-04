@@ -144,3 +144,4 @@ export const StatusDonutChart = ({ pending = 0, approved = 0, rejected = 0 }) =>
     </div>
   );
 };
+

@@ -201,26 +201,52 @@ export const LoginPage = () => {
           </div>
         </div>
 
-        {/* Backend Server Configuration Toggle */}
-        <div className="text-center">
-          <button
-            onClick={() => setShowConfig(!showConfig)}
-            className="text-xs text-slate-400 hover:text-slate-200 transition inline-flex items-center gap-1.5 font-medium"
-          >
-            <Server className="w-3.5 h-3.5 text-blue-400" />
-            <span>Target Backend: <strong className="text-slate-300 font-mono">{backendUrl}</strong></span>
-          </button>
+        {/* Backend Server Configuration */}
+        <div className="text-center space-y-2">
+          <div className="flex items-center justify-center gap-2">
+            <button
+              onClick={() => updateBackendUrl('https://smart-fir-backend.onrender.com')}
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
+                backendUrl.includes('onrender.com')
+                  ? 'bg-blue-600/20 text-blue-300 border-blue-500/40 shadow-sm'
+                  : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white'
+              }`}
+            >
+              ☁️ Cloud (Render)
+            </button>
+            <button
+              onClick={() => updateBackendUrl('http://localhost:5000')}
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
+                backendUrl.includes('localhost')
+                  ? 'bg-blue-600/20 text-blue-300 border-blue-500/40 shadow-sm'
+                  : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white'
+              }`}
+            >
+              💻 Localhost (5000)
+            </button>
+            <button
+              onClick={() => setShowConfig(!showConfig)}
+              className="p-1.5 rounded-xl bg-slate-900 text-slate-400 border border-slate-800 hover:text-white text-xs"
+              title="Custom Backend URL"
+            >
+              <Server className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="text-[11px] text-slate-400">
+            Target: <span className="font-mono text-slate-300">{backendUrl}</span>
+          </div>
 
           {showConfig && (
-            <div className="mt-3 p-4 rounded-2xl bg-slate-900 border border-slate-800 text-left space-y-3">
-              <label className="block text-xs font-semibold text-slate-300">Set Flask API Endpoint</label>
+            <div className="mt-2 p-3.5 rounded-2xl bg-slate-900 border border-slate-800 text-left space-y-2.5">
+              <label className="block text-[11px] font-semibold text-slate-300">Custom Backend Endpoint</label>
               <div className="flex gap-2">
                 <input
                   type="text"
                   value={tempUrl}
                   onChange={(e) => setTempUrl(e.target.value)}
                   className="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white font-mono"
-                  placeholder="http://localhost:5000"
+                  placeholder="https://smart-fir-backend.onrender.com"
                 />
                 <button
                   onClick={() => {
@@ -229,7 +255,7 @@ export const LoginPage = () => {
                   }}
                   className="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-semibold"
                 >
-                  Save
+                  Apply
                 </button>
               </div>
             </div>
@@ -239,3 +265,4 @@ export const LoginPage = () => {
     </div>
   );
 };
+

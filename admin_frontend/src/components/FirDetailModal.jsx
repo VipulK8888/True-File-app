@@ -338,3 +338,4 @@ export const FirDetailModal = ({ fir, onClose, onUpdateStatus }) => {
     </div>
   );
 };
+

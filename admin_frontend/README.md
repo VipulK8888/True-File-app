@@ -69,3 +69,4 @@ Generates an optimized static bundle in `admin_frontend/dist/` ready to host on 
 5. **⚙️ System Diagnostics & Dual-Environment Support**:
    - Switch backend API endpoints seamlessly (`http://localhost:5000` ↔ cloud backend).
    - Real-time backend ping and connection status indicator.
+

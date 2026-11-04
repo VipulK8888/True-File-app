@@ -135,3 +135,4 @@ export const Navbar = ({ onOpenSettings, onRefresh, isRefreshing }) => {
     </header>
   );
 };
+

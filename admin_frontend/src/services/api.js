@@ -1,9 +1,18 @@
 // TrueFile Police Admin Dashboard - API Client Service
 
-const DEFAULT_BACKEND_URL = "http://localhost:5000";
+export const RENDER_BACKEND_URL = "https://smart-fir-backend.onrender.com";
+export const LOCAL_BACKEND_URL = "http://localhost:5000";
+
+const DEFAULT_BACKEND_URL = RENDER_BACKEND_URL;
 
 export const getApiBaseUrl = () => {
-  return localStorage.getItem("truefile_backend_url") || DEFAULT_BACKEND_URL;
+  const saved = localStorage.getItem("truefile_backend_url");
+  // If never set or set to older localhost default, migrate to live cloud Render backend
+  if (!saved || saved === "http://localhost:5000") {
+    localStorage.setItem("truefile_backend_url", DEFAULT_BACKEND_URL);
+    return DEFAULT_BACKEND_URL;
+  }
+  return saved;
 };
 
 export const setApiBaseUrl = (url) => {
@@ -139,3 +148,4 @@ export const ApiService = {
     return `${baseUrl}/evidence/${evidenceId}`;
   },
 };
+

@@ -130,3 +130,4 @@ export const Sidebar = ({ activeTab, setActiveTab, counts = {} }) => {
     </aside>
   );
 };
+

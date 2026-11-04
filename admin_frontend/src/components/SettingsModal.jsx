@@ -58,15 +58,33 @@ export const SettingsModal = ({ onClose }) => {
 
         {/* Backend URL Config */}
         <div className="space-y-3">
-          <label className="block text-xs font-semibold text-slate-300">
-            Flask Backend URL
-          </label>
+          <div className="flex items-center justify-between">
+            <label className="block text-xs font-semibold text-slate-300">
+              Backend API URL
+            </label>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setUrlInput('https://smart-fir-backend.onrender.com')}
+                className="text-[10px] px-2 py-0.5 rounded bg-blue-600/20 text-blue-300 border border-blue-500/30 font-medium"
+              >
+                ☁️ Render
+              </button>
+              <button
+                type="button"
+                onClick={() => setUrlInput('http://localhost:5000')}
+                className="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 font-medium"
+              >
+                💻 Localhost
+              </button>
+            </div>
+          </div>
           <div className="flex items-center space-x-2">
             <input
               type="text"
               value={urlInput}
               onChange={(e) => setUrlInput(e.target.value)}
-              placeholder="http://localhost:5000"
+              placeholder="https://smart-fir-backend.onrender.com"
               className="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-blue-500 font-mono"
             />
             <button
@@ -127,3 +145,4 @@ export const SettingsModal = ({ onClose }) => {
     </div>
   );
 };
+
