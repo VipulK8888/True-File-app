@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'api_service.dart';
-import 'face_biometric_service.dart';
 
 enum SecurityLockType {
   none,
@@ -20,7 +19,6 @@ class SecurityService {
   static const String _kPatternPrefix = 'sec_pattern_hash_';
   static const String _kFingerprintPrefix = 'sec_fp_enabled_';
   static const String _kFaceLockPrefix = 'sec_face_enabled_';
-  static const String _kFaceTemplatePrefix = 'sec_face_template_';
   static const String _kLockTypePrefix = 'sec_lock_type_';
   static const String _kSetupDonePrefix = 'sec_setup_done_';
   static const String _kLastEmailKey = 'sec_last_active_email';
@@ -311,69 +309,7 @@ class SecurityService {
     final prefs = await SharedPreferences.getInstance();
     final cleanEmail = email.trim().toLowerCase();
     await prefs.setBool(_kFaceLockPrefix + cleanEmail, enabled);
-    if (!enabled) {
-      // Clear face template locally when Face Lock is turned off
-      await prefs.remove(_kFaceTemplatePrefix + cleanEmail);
-      debugPrint("🗑️ Cleared local face template for $cleanEmail because Face Lock was toggled OFF");
-    }
     await syncSecuritySettingsToBackend(cleanEmail);
-  }
-
-  // ==================================================
-  // 👤 REAL FACE BIOMETRIC TEMPLATE MANAGEMENT
-  // ==================================================
-  static Future<void> saveFaceTemplate(String email, dynamic template) async {
-    final prefs = await SharedPreferences.getInstance();
-    final cleanEmail = email.trim().toLowerCase();
-    String encoded;
-    if (template is MultiPoseFaceTemplate) {
-      encoded = FaceBiometricService.encodeTemplate(template);
-    } else if (template is List<double>) {
-      encoded = FaceBiometricService.encodeTemplate(MultiPoseFaceTemplate.fromFlatList(template));
-    } else if (template is String) {
-      encoded = template;
-    } else {
-      encoded = jsonEncode(template);
-    }
-    await prefs.setString(_kFaceTemplatePrefix + cleanEmail, encoded);
-    await prefs.setBool(_kFaceLockPrefix + cleanEmail, true);
-    await syncSecuritySettingsToBackend(cleanEmail);
-    debugPrint("✅ Saved new face template & enabled Face Lock for $cleanEmail");
-  }
-
-  static Future<void> clearFaceTemplate(String email) async {
-    await setFaceLockEnabled(email, false);
-  }
-
-  static Future<dynamic> getFaceTemplate(String email) async {
-    final prefs = await SharedPreferences.getInstance();
-    final cleanEmail = email.trim().toLowerCase();
-    final str = prefs.getString(_kFaceTemplatePrefix + cleanEmail);
-    return FaceBiometricService.decodeTemplate(str);
-  }
-
-  static Future<bool> verifyFaceBiometric(String email, dynamic scannedDescriptor) async {
-    final registered = await getFaceTemplate(email);
-    if (registered == null) {
-      debugPrint("No registered face template found on device for $email");
-      return false;
-    }
-
-    if (scannedDescriptor is DualFaceDescriptor) {
-      final res = FaceBiometricService.verifyDualMatch(scannedDescriptor, registered);
-      return res.isMatch;
-    } else if (scannedDescriptor is List<double>) {
-      final res = FaceBiometricService.verifyDualMatch(
-        DualFaceDescriptor(
-          success: true,
-          embedding192: scannedDescriptor.length == 192 ? scannedDescriptor : null,
-          descriptor481: scannedDescriptor.length >= 481 ? scannedDescriptor : null,
-        ),
-        registered,
-      );
-      return res.isMatch;
-    }
-    return false;
   }
 
   // ==================================================
@@ -437,8 +373,6 @@ class SecurityService {
     final patternHash = prefs.getString(_kPatternPrefix + cleanEmail);
     final fpEnabled = prefs.getBool(_kFingerprintPrefix + cleanEmail) ?? false;
     final faceEnabled = prefs.getBool(_kFaceLockPrefix + cleanEmail) ?? false;
-    // When face lock is OFF, template must be null to clear from backend database
-    final faceTemplate = faceEnabled ? prefs.getString(_kFaceTemplatePrefix + cleanEmail) : null;
     final lockType = prefs.getString(_kLockTypePrefix + cleanEmail) ?? 'none';
     final setupDone = prefs.getBool(_kSetupDonePrefix + cleanEmail) ?? false;
 
@@ -447,13 +381,13 @@ class SecurityService {
       'pattern_hash': patternHash,
       'fingerprint_enabled': fpEnabled,
       'face_lock_enabled': faceEnabled,
-      'face_template': faceTemplate,
+      'face_template': null,
       'lock_type': lockType,
       'setup_done': setupDone,
     };
 
     ApiService.updateSecuritySettings(email: cleanEmail, settings: settings).then((res) {
-      debugPrint("✅ Synced security settings to backend DB: ${res['status']} (Face: $faceEnabled, Template: ${faceTemplate != null})");
+      debugPrint("✅ Synced security settings to backend DB: ${res['status']} (Face: $faceEnabled)");
     }).catchError((e) {
       debugPrint("Note: Security settings sync pending internet: $e");
     });
@@ -478,13 +412,6 @@ class SecurityService {
     if (settings['face_lock_enabled'] != null) {
       await prefs.setBool(_kFaceLockPrefix + cleanEmail, settings['face_lock_enabled'] == true);
     }
-    if (settings['face_lock_enabled'] == true &&
-        settings['face_template'] != null &&
-        settings['face_template'].toString().isNotEmpty) {
-      await prefs.setString(_kFaceTemplatePrefix + cleanEmail, settings['face_template'].toString());
-    } else {
-      await prefs.remove(_kFaceTemplatePrefix + cleanEmail);
-    }
     if (settings['lock_type'] != null && settings['lock_type'].toString().isNotEmpty) {
       await prefs.setString(_kLockTypePrefix + cleanEmail, settings['lock_type'].toString());
     }
@@ -501,7 +428,6 @@ class SecurityService {
     await prefs.remove(_kPatternPrefix + cleanEmail);
     await prefs.remove(_kFingerprintPrefix + cleanEmail);
     await prefs.remove(_kFaceLockPrefix + cleanEmail);
-    await prefs.remove(_kFaceTemplatePrefix + cleanEmail);
     await prefs.remove(_kLockTypePrefix + cleanEmail);
     await prefs.remove(_kSetupDonePrefix + cleanEmail);
     await syncSecuritySettingsToBackend(cleanEmail);
