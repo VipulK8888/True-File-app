@@ -2,21 +2,20 @@ import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { ApiService } from '../services/api';
 import { 
-  Shield, 
   Lock, 
   Mail, 
   Eye, 
   EyeOff, 
   Server, 
-  CheckCircle2, 
   AlertCircle, 
   ArrowRight,
   Wifi,
-  WifiOff
+  WifiOff,
+  ShieldCheck
 } from 'lucide-react';
 
 export const LoginPage = () => {
-  const { login, backendUrl, updateBackendUrl, serverStatus, checkServer } = useAuth();
+  const { login, backendUrl, updateBackendUrl, serverStatus } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -61,56 +60,59 @@ export const LoginPage = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 flex flex-col justify-center items-center p-4 relative overflow-hidden">
-      {/* Background Decorative Gradients */}
-      <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-blue-600/10 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute bottom-10 right-10 w-80 h-80 bg-amber-500/5 rounded-full blur-2xl pointer-events-none" />
-
-      {/* Main Container */}
-      <div className="w-full max-w-md relative z-10 space-y-6">
-        {/* Emblem & Branding */}
+    <div className="min-h-screen bg-[#F8FAFC] flex flex-col justify-center items-center p-4 selection:bg-[#0B0F19] selection:text-[#F5B82A]">
+      <div className="w-full max-w-[440px] space-y-6">
+        {/* App Logo & Header — Matches lib/screens/login_screen.dart */}
         <div className="text-center space-y-3">
-          <div className="inline-flex items-center justify-center w-20 h-20 rounded-3xl bg-gradient-to-tr from-blue-700 via-indigo-600 to-amber-500 p-0.5 shadow-2xl shadow-blue-900/50">
-            <div className="w-full h-full bg-slate-950 rounded-[22px] flex items-center justify-center">
-              <Shield className="w-10 h-10 text-amber-400" />
+          <div className="inline-block p-2.5 bg-white rounded-full border-2 border-[#F5B82A]/40 shadow-md">
+            <img 
+              src="/logo.png" 
+              alt="TrueFile Logo" 
+              className="w-16 h-16 rounded-full object-cover"
+              onError={(e) => {
+                e.target.style.display = 'none';
+                e.target.nextSibling.style.display = 'flex';
+              }}
+            />
+            <div className="hidden w-16 h-16 rounded-full bg-[#0B0F19] items-center justify-center text-[#F5B82A]">
+              <ShieldCheck className="w-8 h-8" />
             </div>
           </div>
+
           <div>
-            <h1 className="text-2xl font-black tracking-tight text-white flex items-center justify-center gap-2">
-              <span>TrueFile</span>
-              <span className="text-xs uppercase font-extrabold tracking-widest bg-amber-500/10 text-amber-400 border border-amber-500/30 px-2.5 py-0.5 rounded-full">
-                Police HQ
-              </span>
+            <h1 className="text-2xl font-extrabold text-[#0F172A] font-outfit tracking-tight">
+              Sign In to TrueFile
             </h1>
-            <p className="text-xs text-slate-400 font-medium mt-1">
-              Sec 173 B.N.S.S. Police Investigation & FIR Command Center
+            <p className="text-xs text-[#64748B] font-medium mt-1">
+              Police Administration & Central FIR Command Center
             </p>
           </div>
         </div>
 
         {/* Login Card */}
-        <div className="p-8 rounded-3xl bg-slate-900/90 border border-slate-800 backdrop-blur-xl shadow-2xl space-y-6">
-          <div className="flex items-center justify-between border-b border-slate-800 pb-4">
-            <div>
-              <h2 className="text-base font-bold text-white">Officer Authentication</h2>
-              <p className="text-xs text-slate-400">Restricted to authorized police personnel</p>
-            </div>
-            <div className="flex items-center space-x-1.5 text-[11px] font-mono">
+        <div className="bg-white border border-[#E2E8F0] rounded-[22px] p-7 shadow-sm space-y-5">
+          <div className="flex items-center justify-between border-b border-[#F1F5F9] pb-3.5">
+            <span className="text-xs font-bold text-[#0F172A] uppercase tracking-wider font-outfit">
+              Officer Login
+            </span>
+            <div className="flex items-center space-x-1.5 text-xs font-medium">
               {serverStatus === 'online' ? (
-                <span className="text-emerald-400 flex items-center gap-1 font-semibold">
-                  <Wifi className="w-3 h-3" /> Server Online
+                <span className="text-[#10B981] flex items-center gap-1 font-semibold text-[11px] bg-[#ECFDF5] px-2 py-0.5 rounded-full border border-[#A7F3D0]">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#10B981]"></span>
+                  Server Online
                 </span>
               ) : (
-                <span className="text-rose-400 flex items-center gap-1 font-semibold">
-                  <WifiOff className="w-3 h-3" /> Offline
+                <span className="text-[#EF4444] flex items-center gap-1 font-semibold text-[11px] bg-[#FEF2F2] px-2 py-0.5 rounded-full border border-[#FECACA]">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#EF4444]"></span>
+                  Server Offline
                 </span>
               )}
             </div>
           </div>
 
           {error && (
-            <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs flex items-start gap-2.5">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
+            <div className="p-3 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-[#DC2626] text-xs flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <div className="leading-relaxed">{error}</div>
             </div>
           )}
@@ -118,17 +120,17 @@ export const LoginPage = () => {
           <form onSubmit={handleSubmit} className="space-y-4">
             {/* Email Field */}
             <div className="space-y-1.5">
-              <label className="block text-xs font-semibold text-slate-300">
+              <label className="block text-xs font-semibold text-[#0F172A] font-outfit">
                 Official Police Email
               </label>
               <div className="relative">
-                <Mail className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <Mail className="w-4 h-4 text-[#94A3B8] absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="admin@police.com"
-                  className="w-full bg-slate-950/80 border border-slate-700/80 rounded-xl pl-10 pr-4 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 transition font-mono"
+                  className="w-full bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl pl-10 pr-4 py-2.5 text-xs text-[#0F172A] placeholder-[#94A3B8] focus:outline-none focus:border-[#0B0F19] focus:bg-white transition"
                   autoComplete="username"
                   required
                 />
@@ -137,115 +139,116 @@ export const LoginPage = () => {
 
             {/* Password Field */}
             <div className="space-y-1.5">
-              <label className="block text-xs font-semibold text-slate-300">
+              <label className="block text-xs font-semibold text-[#0F172A] font-outfit">
                 Passcode / Credentials
               </label>
               <div className="relative">
-                <Lock className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <Lock className="w-4 h-4 text-[#94A3B8] absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   type={showPassword ? 'text' : 'password'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full bg-slate-950/80 border border-slate-700/80 rounded-xl pl-10 pr-10 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 transition font-mono"
+                  className="w-full bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl pl-10 pr-10 py-2.5 text-xs text-[#0F172A] placeholder-[#94A3B8] focus:outline-none focus:border-[#0B0F19] focus:bg-white transition"
                   autoComplete="current-password"
                   required
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#94A3B8] hover:text-[#0F172A]"
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
             </div>
 
-            {/* Submit Button */}
+            {/* Submit Button — Deep Obsidian with Gold Accent */}
             <button
               type="submit"
               disabled={loading}
-              className="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 px-4 rounded-xl shadow-lg shadow-blue-600/30 transition flex items-center justify-center space-x-2 text-xs uppercase tracking-wider disabled:opacity-50 mt-2"
+              className="w-full bg-[#0B0F19] hover:bg-[#1E293B] text-white font-outfit font-bold py-3 px-4 rounded-[14px] shadow-sm transition duration-150 flex items-center justify-center space-x-2 text-xs uppercase tracking-wider disabled:opacity-50 mt-2 border border-[#F5B82A]/30"
             >
               {loading ? (
                 <>
-                  <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                  <div className="w-4 h-4 border-2 border-[#F5B82A] border-t-transparent rounded-full animate-spin" />
                   <span>Verifying Credentials...</span>
                 </>
               ) : (
                 <>
-                  <span>Sign In To Portal</span>
-                  <ArrowRight className="w-4 h-4" />
+                  <span className="text-[#F5B82A]">Sign In to Portal</span>
+                  <ArrowRight className="w-4 h-4 text-[#F5B82A]" />
                 </>
               )}
             </button>
           </form>
 
-          {/* Quick Helper Credentials */}
-          <div className="pt-2 border-t border-slate-800 space-y-2">
+          {/* Helper Buttons */}
+          <div className="pt-2 border-t border-[#F1F5F9] space-y-2">
             <button
               type="button"
               onClick={handleQuickDemo}
-              className="w-full py-2 px-3 rounded-xl bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700 text-xs font-semibold text-amber-300 transition flex items-center justify-center gap-2"
+              className="w-full py-2.5 px-3 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-xs font-semibold text-[#0F172A] transition flex items-center justify-center gap-2 font-outfit"
             >
-              <span>Autofill Default Admin Credentials (admin@police.com / admin)</span>
+              <span className="text-[#D97706] font-bold">⚡ Autofill Default Admin</span>
+              <span className="text-[#64748B] text-[11px]">(admin@police.com)</span>
             </button>
 
             <button
               type="button"
               onClick={handleInitAdmin}
-              className="w-full text-center text-[11px] text-slate-400 hover:text-blue-400 py-1"
+              className="w-full text-center text-[11px] text-[#64748B] hover:text-[#0B0F19] py-1 transition"
             >
-              First time running? Click to initialize Admin in MongoDB database
+              First time running? Click to initialize Admin in MongoDB
             </button>
           </div>
         </div>
 
-        {/* Backend Server Configuration */}
+        {/* Backend Environment Switcher */}
         <div className="text-center space-y-2">
           <div className="flex items-center justify-center gap-2">
             <button
               onClick={() => updateBackendUrl('https://smart-fir-backend.onrender.com')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
+              className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition ${
                 backendUrl.includes('onrender.com')
-                  ? 'bg-blue-600/20 text-blue-300 border-blue-500/40 shadow-sm'
-                  : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white'
+                  ? 'bg-[#0B0F19] text-[#F5B82A] border-[#0B0F19] shadow-sm font-outfit'
+                  : 'bg-white text-[#64748B] border-[#E2E8F0] hover:text-[#0F172A]'
               }`}
             >
-              ☁️ Cloud (Render)
+              ☁️ Cloud Backend (Render)
             </button>
             <button
               onClick={() => updateBackendUrl('http://localhost:5000')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
+              className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition ${
                 backendUrl.includes('localhost')
-                  ? 'bg-blue-600/20 text-blue-300 border-blue-500/40 shadow-sm'
-                  : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white'
+                  ? 'bg-[#0B0F19] text-[#F5B82A] border-[#0B0F19] shadow-sm font-outfit'
+                  : 'bg-white text-[#64748B] border-[#E2E8F0] hover:text-[#0F172A]'
               }`}
             >
               💻 Localhost (5000)
             </button>
             <button
               onClick={() => setShowConfig(!showConfig)}
-              className="p-1.5 rounded-xl bg-slate-900 text-slate-400 border border-slate-800 hover:text-white text-xs"
+              className="p-1.5 rounded-full bg-white text-[#64748B] border border-[#E2E8F0] hover:text-[#0F172A] text-xs"
               title="Custom Backend URL"
             >
               <Server className="w-3.5 h-3.5" />
             </button>
           </div>
 
-          <div className="text-[11px] text-slate-400">
-            Target: <span className="font-mono text-slate-300">{backendUrl}</span>
-          </div>
+          <p className="text-[11px] text-[#64748B]">
+            Target: <code className="text-[#0F172A] font-mono font-medium">{backendUrl}</code>
+          </p>
 
           {showConfig && (
-            <div className="mt-2 p-3.5 rounded-2xl bg-slate-900 border border-slate-800 text-left space-y-2.5">
-              <label className="block text-[11px] font-semibold text-slate-300">Custom Backend Endpoint</label>
+            <div className="mt-2 p-3.5 rounded-2xl bg-white border border-[#E2E8F0] text-left space-y-2 shadow-sm">
+              <label className="block text-[11px] font-semibold text-[#0F172A] font-outfit">Custom Backend Endpoint</label>
               <div className="flex gap-2">
                 <input
                   type="text"
                   value={tempUrl}
                   onChange={(e) => setTempUrl(e.target.value)}
-                  className="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white font-mono"
+                  className="flex-1 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl px-3 py-1.5 text-xs text-[#0F172A] font-mono focus:outline-none focus:border-[#0B0F19]"
                   placeholder="https://smart-fir-backend.onrender.com"
                 />
                 <button
@@ -253,7 +256,7 @@ export const LoginPage = () => {
                     updateBackendUrl(tempUrl);
                     setShowConfig(false);
                   }}
-                  className="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-semibold"
+                  className="px-3 py-1.5 bg-[#0B0F19] hover:bg-slate-800 text-white rounded-xl text-xs font-semibold font-outfit"
                 >
                   Apply
                 </button>
@@ -265,4 +268,3 @@ export const LoginPage = () => {
     </div>
   );
 };
-

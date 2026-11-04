@@ -4,35 +4,40 @@ export default {
     "./index.html",
     "./src/**/*.{js,ts,jsx,tsx}",
   ],
-  darkMode: 'class',
   theme: {
     extend: {
       colors: {
-        police: {
-          50: '#f0f5ff',
-          100: '#e5edff',
-          200: '#cddbfe',
-          300: '#b4c6fc',
-          400: '#8ba2f8',
-          500: '#637bf3',
-          600: '#3e52e5',
-          700: '#2d3bcc',
-          800: '#1e289c',
-          900: '#0f1754',
-          950: '#080d32',
+        // TrueFile Mobile App Color Palette
+        app: {
+          obsidian: '#0B0F19',     // Primary Dark / AppBar / Main Buttons
+          gold: '#F5B82A',         // TrueFile Secondary Gold Accent
+          goldLight: '#FEF3C7',    // Light Gold Tint
+          canvas: '#F8FAFC',       // App Scaffold Background
+          card: '#FFFFFF',         // Card Background
+          border: '#E2E8F0',       // Light Card & Field Border
+          borderDark: '#CBD5E1',   // Stronger Border
+          text: '#0F172A',         // Primary Heading Text
+          muted: '#64748B',        // Subtitle / Label Secondary Text
+          mutedLight: '#94A3B8',   // Light muted text
+          emerald: '#10B981',      // Approved Status
+          emeraldLight: '#ECFDF5', // Approved Chip BG
+          amber: '#F59E0B',        // Pending Status
+          amberLight: '#FFFBEB',   // Pending Chip BG
+          red: '#EF4444',          // Rejected Status
+          redLight: '#FEF2F2',     // Rejected Chip BG
         },
-        navy: {
-          800: '#111827',
-          850: '#0e1626',
-          900: '#0b1120',
-          950: '#060a14',
-        }
       },
       fontFamily: {
-        sans: ['Inter', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
+        sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+        outfit: ['Outfit', 'sans-serif'],
+        mono: ['JetBrains Mono', 'monospace'],
+      },
+      boxShadow: {
+        'card': '0 2px 8px -1px rgba(0, 0, 0, 0.04), 0 1px 4px -1px rgba(0, 0, 0, 0.02)',
+        'card-hover': '0 8px 16px -2px rgba(0, 0, 0, 0.06), 0 2px 6px -1px rgba(0, 0, 0, 0.03)',
+        'btn': '0 4px 14px rgba(11, 15, 25, 0.25)',
       }
     },
   },
   plugins: [],
 }
-

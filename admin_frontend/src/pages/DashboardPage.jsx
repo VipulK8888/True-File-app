@@ -13,14 +13,9 @@ import {
   FileText, 
   Clock, 
   CheckCircle2, 
-  XCircle, 
   IndianRupee, 
-  Users, 
-  ShieldAlert,
   ArrowRight,
-  TrendingUp,
-  AlertTriangle,
-  RefreshCw
+  ShieldAlert
 } from 'lucide-react';
 
 export const DashboardPage = () => {
@@ -38,7 +33,6 @@ export const DashboardPage = () => {
     setTimeout(() => setToast(''), 3500);
   };
 
-  // Load all FIRs from backend
   const loadFirs = useCallback(async (isSilent = false) => {
     if (!isSilent) setIsRefreshing(true);
     try {
@@ -48,7 +42,7 @@ export const DashboardPage = () => {
       }
     } catch (e) {
       console.error("Failed to load FIRs:", e);
-      if (!isSilent) showToast(`Backend Query Error: ${e.message}`);
+      if (!isSilent) showToast(`Server Query Error: ${e.message}`);
     } finally {
       setLoading(false);
       setIsRefreshing(false);
@@ -57,18 +51,15 @@ export const DashboardPage = () => {
 
   useEffect(() => {
     loadFirs();
-    // Auto-poll every 20 seconds for real-time police dispatch
     const interval = setInterval(() => loadFirs(true), 20000);
     return () => clearInterval(interval);
   }, [loadFirs]);
 
-  // Handle status update
   const handleStatusChange = async (firId, newStatus, remarks = '', officer = '') => {
     try {
       const res = await ApiService.updateFirStatus(firId, newStatus, remarks, officer);
       if (res && res.status === 'success') {
         showToast(`✅ FIR #${firId} marked as ${newStatus}`);
-        // Update local state immediately
         setFirs((prev) =>
           prev.map((f) =>
             f.fir_id === firId
@@ -93,7 +84,6 @@ export const DashboardPage = () => {
     }
   };
 
-  // Statistics calculation
   const stats = useMemo(() => {
     let pending = 0;
     let approved = 0;
@@ -103,18 +93,17 @@ export const DashboardPage = () => {
 
     firs.forEach((f) => {
       const s = (f.status || 'Pending').toLowerCase();
-      if (s === 'approved') approved++;
+      if (s === 'approved' || s === 'confirmed') approved++;
       else if (s === 'rejected') rejected++;
       else pending++;
 
-      // Stolen value sum
       if (f.total_value) {
         const val = parseFloat(String(f.total_value).replace(/[^0-9.]/g, ''));
         if (!isNaN(val)) totalValue += val;
       }
 
-      if (f.email) complainants.add(f.email);
-      else if (f.complainant_name) complainants.add(f.complainant_name);
+      const cKey = f.email || f.complainant_name || f.name;
+      if (cKey) complainants.add(cKey);
     });
 
     return {
@@ -127,7 +116,6 @@ export const DashboardPage = () => {
     };
   }, [firs]);
 
-  // Recent 5 pending FIRs for dashboard quick view
   const recentPendingFirs = useMemo(() => {
     return firs
       .filter((f) => (f.status || 'Pending').toLowerCase() === 'pending')
@@ -135,16 +123,16 @@ export const DashboardPage = () => {
   }, [firs]);
 
   return (
-    <div className="min-h-screen bg-slate-950 flex flex-col">
+    <div className="min-h-screen bg-[#F8FAFC] flex flex-col font-sans selection:bg-[#0B0F19] selection:text-[#F5B82A]">
       {/* Toast Alert */}
       {toast && (
-        <div className="fixed top-20 right-6 z-50 bg-slate-900 border border-slate-700 text-white px-4 py-3 rounded-2xl shadow-2xl flex items-center gap-3 text-xs animate-slide-in">
-          <ShieldAlert className="w-4 h-4 text-blue-400 shrink-0" />
-          <span>{toast}</span>
+        <div className="fixed top-20 right-6 z-50 bg-[#0B0F19] text-white px-4 py-3 rounded-2xl shadow-xl flex items-center gap-3 text-xs animate-slide-in border border-[#F5B82A]/30">
+          <ShieldAlert className="w-4 h-4 text-[#F5B82A] shrink-0" />
+          <span className="font-outfit font-medium">{toast}</span>
         </div>
       )}
 
-      {/* Top Navbar */}
+      {/* Navbar — Deep Obsidian #0B0F19 */}
       <Navbar
         onOpenSettings={() => setShowSettings(true)}
         onRefresh={() => loadFirs(false)}
@@ -165,50 +153,50 @@ export const DashboardPage = () => {
           }}
         />
 
-        {/* Main Content Area */}
+        {/* Main Content Body — Crisp Canvas #F8FAFC */}
         <main className="flex-1 overflow-y-auto p-6 space-y-6">
-          {/* TAB 1: COMMAND OVERVIEW */}
+          {/* TAB 1: DASHBOARD OVERVIEW */}
           {activeTab === 'dashboard' && (
             <div className="space-y-6 animate-fade-in">
               {/* Header Title */}
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-xl font-extrabold text-white tracking-tight flex items-center gap-2">
-                    <span>Police Command Dashboard</span>
-                    <span className="text-[10px] bg-blue-500/20 text-blue-300 border border-blue-500/30 px-2 py-0.5 rounded-full font-mono">
+                  <h2 className="text-2xl font-extrabold text-[#0F172A] font-outfit tracking-tight flex items-center gap-2">
+                    <span>Police Command Overview</span>
+                    <span className="text-[10px] bg-[#ECFDF5] text-[#059669] border border-[#A7F3D0] px-2 py-0.5 rounded-full font-mono font-bold">
                       LIVE
                     </span>
                   </h2>
-                  <p className="text-xs text-slate-400 mt-0.5">
-                    Real-time monitoring of First Information Reports filed across jurisdictions under B.N.S.S. Sec 173
+                  <p className="text-xs text-[#64748B] mt-0.5 font-medium">
+                    Integrated Digital First Information Reports under B.N.S.S. Sec 173
                   </p>
                 </div>
 
                 <div className="flex items-center space-x-2">
                   <button
                     onClick={() => setActiveTab('pending')}
-                    className="flex items-center space-x-1.5 px-3 py-2 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 text-xs font-semibold transition"
+                    className="flex items-center space-x-1.5 px-3 py-2 rounded-xl bg-[#FFFBEB] hover:bg-[#FEF3C7] border border-[#FDE68A] text-[#D97706] text-xs font-semibold font-outfit transition"
                   >
                     <Clock className="w-3.5 h-3.5" />
-                    <span>Review {stats.pending} Pending Cases</span>
+                    <span>Review {stats.pending} Pending Reports</span>
                   </button>
                 </div>
               </div>
 
-              {/* Metric Cards Grid */}
+              {/* Stat Boxes Grid — Matching Flutter _buildStatBox */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <StatCard
-                  title="Total FIRs Registered"
+                  title="Total Reports Registered"
                   value={stats.total}
-                  subtitle="Central Repository"
+                  subtitle="Central Police Records"
                   icon={FileText}
-                  color="blue"
+                  color="obsidian"
                   onClick={() => setActiveTab('firs')}
                 />
                 <StatCard
                   title="Action Pending Review"
                   value={stats.pending}
-                  subtitle="Requires Officer Decision"
+                  subtitle="Awaiting Officer Verdict"
                   icon={Clock}
                   color="amber"
                   trend={stats.pending > 0 ? "Urgent" : "Cleared"}
@@ -217,7 +205,7 @@ export const DashboardPage = () => {
                 <StatCard
                   title="Approved & Enacted"
                   value={stats.approved}
-                  subtitle="Forwarded to Investigation"
+                  subtitle="Sent to Investigation"
                   icon={CheckCircle2}
                   color="emerald"
                   onClick={() => setActiveTab('approved')}
@@ -225,9 +213,9 @@ export const DashboardPage = () => {
                 <StatCard
                   title="Reported Stolen Value"
                   value={`₹${stats.totalValue}`}
-                  subtitle="Across all reported theft/loss"
+                  subtitle="Across reported property crimes"
                   icon={IndianRupee}
-                  color="purple"
+                  color="gold"
                   onClick={() => setActiveTab('firs')}
                 />
               </div>
@@ -246,50 +234,50 @@ export const DashboardPage = () => {
                 </div>
               </div>
 
-              {/* Quick Pending Review Queue */}
-              <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 shadow-xl space-y-4">
+              {/* Recent Pending Queue */}
+              <div className="p-6 rounded-[18px] bg-white border border-[#E2E8F0] shadow-sm space-y-4">
                 <div className="flex items-center justify-between">
                   <div>
-                    <h3 className="text-base font-bold text-white flex items-center gap-2">
-                      <Clock className="w-4 h-4 text-amber-400" />
-                      Priority Action Queue (Pending Police Review)
+                    <h3 className="text-base font-bold text-[#0F172A] flex items-center gap-2 font-outfit">
+                      <Clock className="w-4 h-4 text-[#D97706]" />
+                      Priority Queue (Pending Police Review)
                     </h3>
-                    <p className="text-xs text-slate-400 mt-0.5">
-                      Newest citizen reports awaiting endorsement or investigation assignment
+                    <p className="text-xs text-[#64748B] mt-0.5">
+                      New citizen complaints awaiting station endorsement or officer assignment
                     </p>
                   </div>
                   <button
                     onClick={() => setActiveTab('pending')}
-                    className="text-xs text-blue-400 hover:text-blue-300 font-semibold flex items-center gap-1"
+                    className="text-xs text-[#0F172A] hover:underline font-semibold font-outfit flex items-center gap-1"
                   >
-                    <span>View All Pending</span>
+                    <span>View All ({stats.pending})</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 </div>
 
                 {recentPendingFirs.length === 0 ? (
-                  <div className="py-8 text-center text-slate-500 text-xs">
-                    🎉 Excellent! All pending FIRs have been reviewed.
+                  <div className="py-8 text-center text-[#64748B] text-xs font-outfit">
+                    🎉 Excellent! All pending complaints have been reviewed and resolved.
                   </div>
                 ) : (
-                  <div className="divide-y divide-slate-800/80">
+                  <div className="divide-y divide-[#F1F5F9]">
                     {recentPendingFirs.map((fir) => (
                       <div
                         key={fir.fir_id}
-                        className="py-3.5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 hover:bg-slate-800/30 px-3 rounded-xl transition"
+                        className="py-3.5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 hover:bg-[#F8FAFC] px-3 rounded-xl transition"
                       >
                         <div className="space-y-1">
                           <div className="flex items-center space-x-2">
-                            <span className="font-mono font-bold text-white text-xs">#{fir.fir_id}</span>
-                            <span className="text-xs px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
+                            <span className="font-mono font-bold text-[#0F172A] text-xs">#{fir.fir_id}</span>
+                            <span className="text-xs px-2.5 py-0.5 rounded-full bg-[#F1F5F9] text-[#0F172A] border border-[#E2E8F0] font-outfit font-semibold">
                               {fir.crime_type || 'General Offence'}
                             </span>
-                            <span className="text-[11px] text-slate-400 font-mono">{fir.date}</span>
+                            <span className="text-[11px] text-[#64748B] font-mono">{fir.date}</span>
                           </div>
-                          <p className="text-xs text-slate-300">
-                            Complainant: <strong className="text-white">{fir.complainant_name || 'Guest'}</strong> · Station: {fir.police_station || 'Central PS'}
+                          <p className="text-xs text-[#0F172A] font-medium font-outfit">
+                            Complainant: <strong>{fir.complainant_name || fir.name || 'Citizen'}</strong> · Station: {fir.police_station || fir.place || 'Central PS'}
                           </p>
-                          <p className="text-[11px] text-slate-400 line-clamp-1 italic">
+                          <p className="text-[11px] text-[#64748B] line-clamp-1 italic">
                             "{fir.description}"
                           </p>
                         </div>
@@ -297,15 +285,15 @@ export const DashboardPage = () => {
                         <div className="flex items-center space-x-2 shrink-0">
                           <button
                             onClick={() => setSelectedFir(fir)}
-                            className="px-3 py-1.5 rounded-lg bg-blue-600/10 hover:bg-blue-600 text-blue-300 hover:text-white border border-blue-500/20 text-xs font-semibold transition"
+                            className="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-50 text-[#0F172A] border border-[#E2E8F0] text-xs font-semibold font-outfit transition"
                           >
-                            Inspect Dossier
+                            Inspect
                           </button>
                           <button
                             onClick={() => handleStatusChange(fir.fir_id, 'Approved')}
-                            className="px-3 py-1.5 rounded-lg bg-emerald-600/10 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/20 text-xs font-semibold transition"
+                            className="px-3 py-1.5 rounded-xl bg-[#0B0F19] hover:bg-slate-800 text-white text-xs font-semibold font-outfit transition border border-[#F5B82A]/30 shadow-sm"
                           >
-                            Approve
+                            <span className="text-[#F5B82A]">Approve</span>
                           </button>
                         </div>
                       </div>
@@ -320,8 +308,8 @@ export const DashboardPage = () => {
           {activeTab === 'firs' && (
             <div className="space-y-4 animate-fade-in">
               <div>
-                <h2 className="text-xl font-bold text-white">Central FIR Registry</h2>
-                <p className="text-xs text-slate-400">
+                <h2 className="text-2xl font-extrabold text-[#0F172A] font-outfit">Central FIR Registry</h2>
+                <p className="text-xs text-[#64748B]">
                   Search, filter, inspect, and export all digital First Information Reports
                 </p>
               </div>
@@ -339,14 +327,14 @@ export const DashboardPage = () => {
           {activeTab === 'pending' && (
             <div className="space-y-4 animate-fade-in">
               <div>
-                <h2 className="text-xl font-bold text-white flex items-center gap-2">
+                <h2 className="text-2xl font-extrabold text-[#0F172A] font-outfit flex items-center gap-2">
                   <span>Pending Action Queue</span>
-                  <span className="text-xs px-2.5 py-0.5 rounded-full bg-amber-500/10 text-amber-300 border border-amber-500/30 font-mono">
+                  <span className="text-xs px-2.5 py-0.5 rounded-full bg-[#FFFBEB] text-[#D97706] border border-[#FDE68A] font-mono font-bold">
                     {stats.pending} Unresolved
                   </span>
                 </h2>
-                <p className="text-xs text-slate-400">
-                  FIRs awaiting formal approval, rejection, or case assignment by police administration
+                <p className="text-xs text-[#64748B]">
+                  FIRs awaiting formal endorsement, investigation assignment, or dismissal
                 </p>
               </div>
               <FirTable
@@ -363,8 +351,8 @@ export const DashboardPage = () => {
           {activeTab === 'approved' && (
             <div className="space-y-4 animate-fade-in">
               <div>
-                <h2 className="text-xl font-bold text-white">Approved & Enacted FIRs</h2>
-                <p className="text-xs text-slate-400">
+                <h2 className="text-2xl font-extrabold text-[#0F172A] font-outfit">Approved & Enacted FIRs</h2>
+                <p className="text-xs text-[#64748B]">
                   Official complaints validated under Section 173 B.N.S.S. and sent for active investigation
                 </p>
               </div>
@@ -382,9 +370,9 @@ export const DashboardPage = () => {
           {activeTab === 'rejected' && (
             <div className="space-y-4 animate-fade-in">
               <div>
-                <h2 className="text-xl font-bold text-white">Rejected / Dismissed Complaints</h2>
-                <p className="text-xs text-slate-400">
-                  Complaints flagged as non-cognizable, non-actionable, or lacking jurisdiction
+                <h2 className="text-2xl font-extrabold text-[#0F172A] font-outfit">Rejected / Flagged Reports</h2>
+                <p className="text-xs text-[#64748B]">
+                  Complaints marked non-cognizable or lacking territorial jurisdiction
                 </p>
               </div>
               <FirTable
@@ -401,9 +389,9 @@ export const DashboardPage = () => {
           {activeTab === 'citizens' && (
             <div className="space-y-4 animate-fade-in">
               <div>
-                <h2 className="text-xl font-bold text-white">Citizen Registry & KYC Directory</h2>
-                <p className="text-xs text-slate-400">
-                  Profile data and identity verification status of complainants registered in TrueFile
+                <h2 className="text-2xl font-extrabold text-[#0F172A] font-outfit">Citizen Registry & KYC Directory</h2>
+                <p className="text-xs text-[#64748B]">
+                  Profile records and identity verification status of complainants registered in TrueFile
                 </p>
               </div>
               <CitizensList firs={firs} />
@@ -414,8 +402,8 @@ export const DashboardPage = () => {
           {activeTab === 'analytics' && (
             <div className="space-y-6 animate-fade-in">
               <div>
-                <h2 className="text-xl font-bold text-white">Police Intelligence & Crime Analytics</h2>
-                <p className="text-xs text-slate-400">
+                <h2 className="text-2xl font-extrabold text-[#0F172A] font-outfit">Crime Intelligence & Analytics</h2>
+                <p className="text-xs text-[#64748B]">
                   Deep breakdown of penal acts, stolen property metrics, and jurisdictional volume
                 </p>
               </div>
@@ -449,4 +437,3 @@ export const DashboardPage = () => {
     </div>
   );
 };
-
