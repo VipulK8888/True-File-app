@@ -2,13 +2,17 @@
 @tailwind components;
 @tailwind utilities;
 
-@layer base {
-  body {
-    @apply bg-app-canvas text-app-text font-sans antialiased;
-  }
-  h1, h2, h3, h4, h5, h6 {
-    @apply font-outfit text-app-text tracking-tight;
-  }
+body {
+  background-color: #F8FAFC;
+  color: #0F172A;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  font-family: 'Outfit', sans-serif;
+  color: #0F172A;
+  letter-spacing: -0.02em;
 }
 
 /* Custom Scrollbars */
@@ -30,23 +34,54 @@
   background: #94A3B8;
 }
 
-/* Card and component styles matching Flutter TrueFile */
+/* Utility Cards & Buttons */
 .app-card {
-  @apply bg-white border border-app-border rounded-[18px] shadow-card transition-all duration-200;
+  background-color: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  border-radius: 18px;
+  box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.04);
+  transition: all 0.2s ease;
 }
 
 .app-card:hover {
-  @apply shadow-card-hover border-slate-300;
+  border-color: #CBD5E1;
+  box-shadow: 0 4px 12px 0 rgba(0, 0, 0, 0.05);
 }
 
 .app-btn-primary {
-  @apply bg-app-obsidian text-white font-outfit font-semibold px-5 py-2.5 rounded-[14px] hover:bg-slate-800 transition duration-150 shadow-btn flex items-center justify-center gap-2;
+  background-color: #0B0F19;
+  color: #FFFFFF;
+  font-family: 'Outfit', sans-serif;
+  font-weight: 600;
+  padding: 0.625rem 1.25rem;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  transition: all 0.15s ease;
+}
+
+.app-btn-primary:hover {
+  background-color: #1E293B;
 }
 
 .app-btn-secondary {
-  @apply bg-white text-app-text border border-app-border font-outfit font-semibold px-4 py-2 rounded-[14px] hover:bg-slate-50 hover:border-slate-300 transition duration-150 flex items-center justify-center gap-2;
+  background-color: #FFFFFF;
+  color: #0F172A;
+  border: 1px solid #E2E8F0;
+  font-family: 'Outfit', sans-serif;
+  font-weight: 600;
+  padding: 0.5rem 1rem;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  transition: all 0.15s ease;
 }
 
-.app-btn-gold {
-  @apply bg-app-gold text-app-obsidian font-outfit font-bold px-4 py-2 rounded-[14px] hover:bg-amber-400 transition duration-150 shadow-sm flex items-center justify-center gap-2;
+.app-btn-secondary:hover {
+  background-color: #F8FAFC;
+  border-color: #CBD5E1;
 }
