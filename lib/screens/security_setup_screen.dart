@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import '../services/security_service.dart';
 import '../widgets/primary_button.dart';
 import '../widgets/security_dialogs.dart';
-import '../widgets/face_scanner_view.dart';
 
 class SecuritySetupScreen extends StatefulWidget {
   final String email;
@@ -299,24 +298,23 @@ class _SecuritySetupScreenState extends State<SecuritySetupScreen> {
                       icon: Icons.face_rounded,
                       title: "Face Lock",
                       subtitle: _faceLockEnabled
-                          ? "Face biometric profile is registered & active"
-                          : "Scan and register your face with the camera",
+                          ? "Phone lockscreen Face Lock is active for TrueFile"
+                          : "Unlock TrueFile using your phone's lockscreen Face Lock",
                       enabled: _faceLockEnabled,
                       available: true,
                       onChanged: (val) async {
                         if (val) {
-                          // Open camera face registration scanner
-                          final ok = await FaceScannerModal.show(
-                            context,
-                            email: widget.email,
-                            mode: FaceScanMode.register,
+                          // Authenticate using device's native lockscreen Face Unlock / Biometrics
+                          final ok = await SecurityService.authenticateWithBiometrics(
+                            reason: "Verify your face or biometrics to activate Face Lock for TrueFile",
                           );
                           if (ok == true) {
+                            await SecurityService.setFaceLockEnabled(widget.email, true);
                             if (mounted) setState(() => _faceLockEnabled = true);
                             if (context.mounted) {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 const SnackBar(
-                                  content: Text("✅ Face Lock enabled & new biometric profile saved to database."),
+                                  content: Text("✅ Phone Face Lock activated for TrueFile!"),
                                   backgroundColor: Color(0xFF10B981),
                                 ),
                               );
@@ -330,7 +328,7 @@ class _SecuritySetupScreenState extends State<SecuritySetupScreen> {
                           if (context.mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(
-                                content: Text("Face Lock turned off & biometric data cleared from database."),
+                                content: Text("Face Lock turned off."),
                                 backgroundColor: Color(0xFF64748B),
                               ),
                             );

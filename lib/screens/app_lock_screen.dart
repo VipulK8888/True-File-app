@@ -4,7 +4,6 @@ import '../services/security_service.dart';
 import '../services/supabase_service.dart';
 import '../widgets/pin_lock_view.dart';
 import '../widgets/pattern_lock_view.dart';
-import '../widgets/face_scanner_view.dart';
 
 class AppLockScreen extends StatefulWidget {
   final String email;
@@ -75,7 +74,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
 
       // Auto trigger biometric or face scan if enabled
       if (widget.autoBiometric) {
-        if (_faceLockEnabled && _currentLockType == SecurityLockType.none) {
+        if (_faceLockEnabled) {
           Future.delayed(const Duration(milliseconds: 300), _scanFaceToUnlock);
         } else if (_fingerprintEnabled) {
           Future.delayed(const Duration(milliseconds: 300), _tryBiometrics);
@@ -127,10 +126,9 @@ class _AppLockScreenState extends State<AppLockScreen> {
   }
 
   Future<void> _scanFaceToUnlock() async {
-    final ok = await FaceScannerModal.show(
-      context,
-      email: widget.email,
-      mode: FaceScanMode.verify,
+    final ok = await SecurityService.authenticateWithBiometrics(
+      reason: "Look at your screen to unlock TrueFile",
+      biometricOnly: false,
     );
     if (ok == true && mounted) {
       _completeUnlock();

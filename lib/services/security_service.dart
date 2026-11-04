@@ -381,13 +381,14 @@ class SecurityService {
   // ==================================================
   static Future<bool> authenticateWithBiometrics({
     String reason = 'Please authenticate to unlock TrueFile',
+    bool biometricOnly = false,
   }) async {
     try {
       if (!await isBiometricsSupported()) return false;
 
       final didAuth = await _localAuth.authenticate(
         localizedReason: reason,
-        biometricOnly: true,
+        biometricOnly: false,
         sensitiveTransaction: false,
         persistAcrossBackgrounding: true,
       );

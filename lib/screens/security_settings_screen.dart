@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/security_service.dart';
 import '../widgets/security_dialogs.dart';
-import '../widgets/face_scanner_view.dart';
 import 'app_lock_screen.dart';
 
 class SecuritySettingsScreen extends StatefulWidget {
@@ -213,29 +212,28 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
                   ),
                   const SizedBox(height: 12),
 
-                  // Face Lock Tile
+                  // Face Lock Tile — Uses Phone's Native Lockscreen Face Lock
                   _buildSwitchCard(
                     icon: Icons.face_rounded,
                     title: "Face Lock",
                     subtitle: _faceLockEnabled
-                        ? "Face biometric profile is registered & active"
-                        : "Scan and register your face with the camera",
+                        ? "Phone lockscreen Face Lock is active for TrueFile"
+                        : "Unlock TrueFile using your phone's lockscreen Face Lock",
                     enabled: _faceLockEnabled,
                     available: true,
                     onChanged: (val) async {
                       if (val) {
-                        // Turning ON: Must register a new face profile
-                        final ok = await FaceScannerModal.show(
-                          context,
-                          email: widget.email,
-                          mode: FaceScanMode.register,
+                        // Authenticate using device's native lockscreen Face Unlock / Biometrics
+                        final ok = await SecurityService.authenticateWithBiometrics(
+                          reason: "Verify your face or biometrics to activate Face Lock for TrueFile",
                         );
                         if (ok == true) {
+                          await SecurityService.setFaceLockEnabled(widget.email, true);
                           if (mounted) setState(() => _faceLockEnabled = true);
                           if (context.mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(
-                                content: Text("✅ Face Lock enabled & new biometric profile saved to database."),
+                                content: Text("✅ Phone Face Lock activated for TrueFile!"),
                                 backgroundColor: Color(0xFF10B981),
                               ),
                             );
@@ -244,13 +242,13 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
                           if (mounted) setState(() => _faceLockEnabled = false);
                         }
                       } else {
-                        // Turning OFF: Clear face template locally & in remote MongoDB database
+                        // Turning OFF: Clear face lock locally & sync to backend database
                         await SecurityService.setFaceLockEnabled(widget.email, false);
                         if (mounted) setState(() => _faceLockEnabled = false);
                         if (context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
-                              content: Text("Face Lock turned off & biometric data cleared from database."),
+                              content: Text("Face Lock turned off & cleared from database."),
                               backgroundColor: Color(0xFF64748B),
                             ),
                           );
