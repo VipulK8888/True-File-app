@@ -29,14 +29,14 @@ export const StatCard = ({ title, value, subtitle, icon: Icon, color = 'obsidian
   return (
     <div 
       onClick={onClick}
-      className={`p-5 rounded-[16px] bg-white border border-[#E2E8F0] shadow-sm hover:shadow-md transition-all duration-150 ${onClick ? 'cursor-pointer hover:border-slate-300' : ''}`}
+      className={`p-4 sm:p-5 rounded-[16px] bg-white border border-[#E2E8F0] shadow-sm hover:shadow-md transition-all duration-150 ${onClick ? 'cursor-pointer hover:border-slate-300' : ''}`}
     >
       <div className="flex items-start justify-between">
         <div>
           <p className="text-[11px] font-semibold text-[#64748B] uppercase tracking-wider font-outfit">{title}</p>
           <h3 className={`text-2xl font-extrabold mt-1 font-outfit tracking-tight ${scheme.text}`}>{value}</h3>
           {subtitle && (
-            <p className="text-xs text-[#64748B] mt-1.5 flex items-center gap-1.5">
+            <p className="text-[11px] text-[#64748B] mt-1 flex items-center gap-1.5">
               {trend && (
                 <span className="font-semibold text-emerald-600 font-outfit">{trend}</span>
               )}
@@ -45,7 +45,7 @@ export const StatCard = ({ title, value, subtitle, icon: Icon, color = 'obsidian
           )}
         </div>
         <div className={`p-2.5 rounded-xl ${scheme.iconBg}`}>
-          <Icon className="w-5 h-5" />
+          <Icon className="w-4 h-4" />
         </div>
       </div>
     </div>

@@ -3,7 +3,9 @@
 export const RENDER_BACKEND_URL = "https://smart-fir-backend.onrender.com";
 export const LOCAL_BACKEND_URL = "http://localhost:5000";
 
-const DEFAULT_BACKEND_URL = RENDER_BACKEND_URL;
+const DEFAULT_BACKEND_URL = (typeof import.meta !== "undefined" && import.meta.env && import.meta.env.VITE_BACKEND_URL) 
+  ? import.meta.env.VITE_BACKEND_URL 
+  : RENDER_BACKEND_URL;
 
 export const getApiBaseUrl = () => {
   const saved = localStorage.getItem("truefile_backend_url");
