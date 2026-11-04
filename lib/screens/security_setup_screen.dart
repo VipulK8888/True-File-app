@@ -306,7 +306,8 @@ class _SecuritySetupScreenState extends State<SecuritySetupScreen> {
                         if (val) {
                           // Authenticate using device's native lockscreen Face Unlock / Biometrics
                           final ok = await SecurityService.authenticateWithBiometrics(
-                            reason: "Verify your face or biometrics to activate Face Lock for TrueFile",
+                            reason: "Look at your screen or scan biometrics to activate Face Lock for TrueFile",
+                            biometricOnly: true,
                           );
                           if (ok == true) {
                             await SecurityService.setFaceLockEnabled(widget.email, true);

@@ -128,7 +128,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
   Future<void> _scanFaceToUnlock() async {
     final ok = await SecurityService.authenticateWithBiometrics(
       reason: "Look at your screen to unlock TrueFile",
-      biometricOnly: false,
+      biometricOnly: true,
     );
     if (ok == true && mounted) {
       _completeUnlock();
