@@ -1,9 +1,10 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 import '../services/api_service.dart';
 import 'result_screen.dart';
-import '../utils/localization.dart';
 
 class ChatbotScreen extends StatefulWidget {
   final String email;
@@ -18,9 +19,12 @@ class ChatbotScreen extends StatefulWidget {
 class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProviderStateMixin {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
+  // SharedPreferences key for temporary/draft chat
+  static const String _kTempChatPrefix = 'sec_temp_chat_draft_';
+
   // Active Chat State
   String? _currentChatId;
-  String _currentTitle = "New Consultation";
+  String _currentTitle = "नई एफ.आई.आर. परामर्श";
   final List<Map<String, String>> _messages = [];
   final TextEditingController _controller = TextEditingController();
   final ScrollController _scrollController = ScrollController();
@@ -33,13 +37,21 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
   final TextEditingController _searchHistoryController = TextEditingController();
   String _historySearchQuery = "";
 
-  // Voice Properties
+  // Voice Properties (DISABLED by default as requested: voice only starts if turned on by user)
   final FlutterTts flutterTts = FlutterTts();
   late stt.SpeechToText _speech;
   bool _isListening = false;
-  bool _isMuted = false;
+  bool _isVoiceEnabled = false; // Voice is OFF by default
+  bool _showVoiceHint = true;   // Arrow hint pointing to AI Voice button
 
   late AnimationController _pulseController;
+
+  static const String _initialHindiGreeting = 
+      "नमस्ते! मैं आपका ट्रू-फाइल (TrueFile) पुलिस सहायक हूँ।\n\n"
+      "कृपया अपनी शिकायत का पूरा विवरण संक्षेप में एक साथ बताएं:\n"
+      "1. घटना कब (दिनांक/समय) और कहाँ (सटीक स्थान या लैंडमार्क) हुई?\n"
+      "2. क्या हुआ था, आरोपी कौन/कैसे थे (हुलिया/वाहन), और क्या कोई सामान चोरी या चोट हुई?\n"
+      "3. आपका पूरा नाम और संपर्क मोबाइल नंबर।";
 
   @override
   void initState() {
@@ -51,24 +63,160 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
       duration: const Duration(milliseconds: 900),
     )..repeat(reverse: true);
 
-    _initNewChat(initialGreeting: true);
-    // Auto-resume latest conversation if available
-    _loadSessions(autoResumeLatest: true);
-    _initTtsAndSpeak();
+    // Initialize TTS settings without speaking automatically
+    _initTts();
+
+    // 1. Immediately restore any local temporary chat so nothing is lost
+    _loadTemporaryChat().then((_) {
+      // 2. Fetch server sessions & auto-resume if appropriate
+      _loadSessions(autoResumeLatest: _messages.length <= 1);
+    });
+  }
+
+  Future<void> _initTts() async {
+    await flutterTts.setLanguage("hi-IN");
+    await flutterTts.setPitch(1.0);
+    await flutterTts.setSpeechRate(0.45);
+    // Voice is deliberately NOT started here (starts only if user taps Voice button)
+  }
+
+  Future<void> _speak(String text) async {
+    if (!_isVoiceEnabled) return;
+    String cleanText = text.replaceAll(RegExp(r'\*+'), '');
+    cleanText = cleanText.replaceAll(RegExp(r'\[.*?\]'), '').trim();
+    if (cleanText.isEmpty) return;
+
+    // Detect if text contains Hindi Devanagari characters
+    bool isHindi = RegExp(r'[\u0900-\u097F]').hasMatch(cleanText);
+    await flutterTts.setLanguage(isHindi ? "hi-IN" : "en-IN");
+    await flutterTts.setSpeechRate(0.45);
+    await flutterTts.speak(cleanText);
+  }
+
+  Future<void> _stopSpeaking() async {
+    await flutterTts.stop();
+  }
+
+  void _toggleVoice() {
+    setState(() {
+      _isVoiceEnabled = !_isVoiceEnabled;
+      if (!_isVoiceEnabled) {
+        _stopSpeaking();
+      } else {
+        _showVoiceHint = false;
+        // Speak latest message when user explicitly enables voice
+        if (_messages.isNotEmpty && _messages.last["text"] != null) {
+          _speak(_messages.last["text"]!);
+        }
+      }
+    });
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            Icon(
+              _isVoiceEnabled ? Icons.volume_up_rounded : Icons.volume_off_rounded,
+              color: Colors.white,
+              size: 20,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                _isVoiceEnabled
+                    ? "🔊 AI Voice चालू है (Voice ON) - अब AI संदेश पढ़कर सुनाएगा"
+                    : "🔇 AI Voice बंद कर दी गई है (Voice OFF)",
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+            ),
+          ],
+        ),
+        backgroundColor: _isVoiceEnabled ? const Color(0xFF10B981) : const Color(0xFF475569),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  // =============================================================
+  // 💾 TEMPORARY CHAT PERSISTENCE (Local Storage)
+  // =============================================================
+  Future<void> _saveTemporaryChat() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final key = _kTempChatPrefix + widget.email.trim().toLowerCase();
+      final data = {
+        "chat_id": _currentChatId,
+        "title": _currentTitle,
+        "messages": _messages,
+        "timestamp": DateTime.now().toIso8601String(),
+      };
+      await prefs.setString(key, jsonEncode(data));
+    } catch (e) {
+      debugPrint("Error saving temporary chat: $e");
+    }
+  }
+
+  Future<void> _loadTemporaryChat() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final key = _kTempChatPrefix + widget.email.trim().toLowerCase();
+      final str = prefs.getString(key);
+      if (str != null && str.isNotEmpty) {
+        final decoded = jsonDecode(str);
+        if (decoded is Map<String, dynamic> && decoded["messages"] != null) {
+          final rawMsgs = decoded["messages"] as List;
+          if (rawMsgs.isNotEmpty) {
+            final List<Map<String, String>> loaded = [];
+            for (final m in rawMsgs) {
+              loaded.add({
+                "role": m["role"]?.toString() ?? "user",
+                "text": m["text"]?.toString() ?? "",
+              });
+            }
+            if (mounted && loaded.isNotEmpty) {
+              setState(() {
+                _currentChatId = decoded["chat_id"]?.toString();
+                _currentTitle = decoded["title"]?.toString() ?? "परामर्श";
+                _messages.clear();
+                _messages.addAll(loaded);
+              });
+              _scrollToBottom();
+              return;
+            }
+          }
+        }
+      }
+    } catch (e) {
+      debugPrint("Error loading temporary chat: $e");
+    }
+
+    // Default to clean Hindi initial greeting if no temporary chat was restored
+    if (_messages.isEmpty) {
+      _initNewChat(initialGreeting: true);
+    }
+  }
+
+  Future<void> _clearTemporaryChat() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final key = _kTempChatPrefix + widget.email.trim().toLowerCase();
+      await prefs.remove(key);
+    } catch (_) {}
   }
 
   void _initNewChat({bool initialGreeting = true}) {
     setState(() {
       _currentChatId = null;
-      _currentTitle = "New Consultation";
+      _currentTitle = "नई एफ.आई.आर. परामर्श";
       _messages.clear();
       if (initialGreeting) {
         _messages.add({
           "role": "model",
-          "text": "bot_greeting".tr,
+          "text": _initialHindiGreeting,
         });
       }
     });
+    _saveTemporaryChat();
   }
 
   Future<void> _loadSessions({bool autoResumeLatest = false}) async {
@@ -83,12 +231,11 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
             _isLoadingSessions = false;
           });
 
-          // Auto-resume: if user has a recent session and currently on an untouched New Chat,
-          // automatically resume their latest in-progress conversation!
+          // Auto-resume: if user has a recent session and currently on untouched default greeting
           if (autoResumeLatest && _currentChatId == null && _messages.length <= 1 && sessions.isNotEmpty) {
             final latest = sessions.first;
             final latestId = latest["chat_id"]?.toString();
-            final latestTitle = latest["title"]?.toString() ?? "Consultation";
+            final latestTitle = latest["title"]?.toString() ?? "परामर्श";
             if (latestId != null && latestId.isNotEmpty) {
               _selectSession(latestId, latestTitle);
             }
@@ -104,7 +251,6 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
   }
 
   Future<void> _selectSession(String chatId, String title) async {
-    // Close Drawer if open
     if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
       Navigator.pop(context);
     }
@@ -137,14 +283,15 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
             _messages.addAll(loadedMsgs);
             _isLoadingSessionMessages = false;
           });
+          _saveTemporaryChat();
           _scrollToBottom();
         }
       } else {
-        _showError("Failed to load conversation history");
+        _showError("बातचीत का इतिहास लोड नहीं हो सका");
         if (mounted) setState(() => _isLoadingSessionMessages = false);
       }
     } catch (e) {
-      _showError("Error connecting to chat history: $e");
+      _showError("इतिहास लोड करने में त्रुटि: $e");
       if (mounted) setState(() => _isLoadingSessionMessages = false);
     }
   }
@@ -159,17 +306,17 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
           side: const BorderSide(color: Color(0xFF1E293B)),
         ),
         title: const Text(
-          "Delete Conversation?",
+          "परामर्श हटाएँ?",
           style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 17),
         ),
         content: Text(
-          "Are you sure you want to permanently delete \"$title\"? This action cannot be undone.",
+          "क्या आप वाकई \"$title\" को हटाना चाहते हैं?",
           style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 14),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text("Cancel", style: TextStyle(color: Colors.white70)),
+            child: const Text("रद्द करें", style: TextStyle(color: Colors.white70)),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
@@ -178,7 +325,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
             ),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text("Delete"),
+            child: const Text("हटाएँ"),
           ),
         ],
       ),
@@ -193,12 +340,13 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
           setState(() {
             _chatSessions.removeWhere((s) => s["chat_id"] == chatId);
             if (_currentChatId == chatId) {
+              _clearTemporaryChat();
               _initNewChat(initialGreeting: true);
             }
           });
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text("Conversation deleted"),
+              content: Text("परामर्श हटा दिया गया"),
               backgroundColor: Color(0xFF10B981),
               duration: Duration(seconds: 2),
             ),
@@ -206,7 +354,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
         }
       }
     } catch (e) {
-      _showError("Failed to delete conversation: $e");
+      _showError("हटाने में त्रुटि: $e");
     }
   }
 
@@ -221,7 +369,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
           side: const BorderSide(color: Color(0xFF1E293B)),
         ),
         title: const Text(
-          "Rename Conversation",
+          "परामर्श का नाम बदलें",
           style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 17),
         ),
         content: TextField(
@@ -229,7 +377,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
           autofocus: true,
           style: const TextStyle(color: Colors.white),
           decoration: InputDecoration(
-            hintText: "Enter conversation title",
+            hintText: "नया शीर्षक लिखें...",
             hintStyle: const TextStyle(color: Color(0xFF64748B)),
             filled: true,
             fillColor: const Color(0xFF1E293B),
@@ -242,7 +390,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text("Cancel", style: TextStyle(color: Colors.white70)),
+            child: const Text("रद्द करें", style: TextStyle(color: Colors.white70)),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
@@ -251,7 +399,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
             ),
             onPressed: () => Navigator.pop(ctx, textCtrl.text.trim()),
-            child: const Text("Save", style: TextStyle(fontWeight: FontWeight.bold)),
+            child: const Text("सहेजें", style: TextStyle(fontWeight: FontWeight.bold)),
           ),
         ],
       ),
@@ -272,37 +420,12 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
               _currentTitle = newTitle;
             }
           });
+          _saveTemporaryChat();
         }
       }
     } catch (e) {
-      _showError("Failed to rename conversation: $e");
+      _showError("नाम बदलने में त्रुटि: $e");
     }
-  }
-
-  Future<void> _initTtsAndSpeak() async {
-    String currentLang = AppLocals.currentLocale.value;
-    String ttsLang = "en-IN";
-    if (currentLang == "hi") ttsLang = "hi-IN";
-    if (currentLang == "mr") ttsLang = "mr-IN";
-
-    await flutterTts.setLanguage(ttsLang);
-    await flutterTts.setPitch(1.0);
-    await flutterTts.setSpeechRate(0.42);
-
-    if (_messages.isNotEmpty && _messages.last["text"] != null) {
-      _speak(_messages.last["text"]!);
-    }
-  }
-
-  Future<void> _speak(String text) async {
-    if (_isMuted) return;
-    await flutterTts.setSpeechRate(0.42);
-    String cleanText = text.replaceAll(RegExp(r'\*+'), '');
-    await flutterTts.speak(cleanText);
-  }
-
-  Future<void> _stopSpeaking() async {
-    await flutterTts.stop();
   }
 
   void _listen() async {
@@ -318,6 +441,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
         _stopSpeaking();
         setState(() => _isListening = true);
         _speech.listen(
+          localeId: "hi-IN", // Listen in Hindi by default
           onResult: (val) => setState(() {
             _controller.text = val.recognizedWords;
           }),
@@ -361,6 +485,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
       _isLoading = true;
     });
     _controller.clear();
+    _saveTemporaryChat();
     _scrollToBottom();
 
     try {
@@ -382,25 +507,18 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
           _currentTitle = newTitle;
         }
 
-        // Refresh sessions list in background without resetting active chat
-        _loadSessions(autoResumeLatest: false);
+        // Clean any stray language prefixes like [hi-IN] or [en-IN]
+        replyText = replyText.replaceAll(RegExp(r'^\[[-a-zA-Z]+\]\s*'), '').trim();
 
-        final langMatch = RegExp(r'^\[([-a-zA-Z]+)\]\s*').firstMatch(replyText);
-        if (langMatch != null) {
-          String langCode = langMatch.group(1)!;
-          replyText = replyText.substring(langMatch.end).trim();
-          await flutterTts.setLanguage(langCode);
-        }
+        // Refresh sessions list in background without interrupting current chat
+        _loadSessions(autoResumeLatest: false);
 
         if (replyText.startsWith("[FIR_COMPLETE]")) {
           String finalDescription = replyText.replaceFirst("[FIR_COMPLETE]", "").trim();
-
-          final finalLangMatch = RegExp(r'^\[([-a-zA-Z]+)\]\s*').firstMatch(finalDescription);
-          if (finalLangMatch != null) {
-            finalDescription = finalDescription.substring(finalLangMatch.end).trim();
-          }
+          finalDescription = finalDescription.replaceAll(RegExp(r'^\[[-a-zA-Z]+\]\s*'), '').trim();
 
           await _stopSpeaking();
+          await _clearTemporaryChat();
 
           try {
             final genResponse = await ApiService.generateFIR(finalDescription);
@@ -437,13 +555,18 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
         setState(() {
           _messages.add({"role": "model", "text": replyText});
         });
+        _saveTemporaryChat();
         _scrollToBottom();
-        _speak(replyText);
+
+        // Only speak if user explicitly turned Voice ON
+        if (_isVoiceEnabled) {
+          _speak(replyText);
+        }
       } else {
-        _showError(response["message"] ?? "Failed to get response");
+        _showError(response["message"] ?? "AI से उत्तर प्राप्त नहीं हुआ");
       }
     } catch (e) {
-      _showError("Error connecting to AI: $e");
+      _showError("AI कनेक्शन त्रुटि: $e");
     } finally {
       if (mounted) {
         setState(() {
@@ -464,13 +587,12 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
     );
   }
 
-  // Grouping helper for Chat History (Today, Yesterday, Previous 7 Days, Older)
   Map<String, List<Map<String, dynamic>>> _groupSessions() {
     final Map<String, List<Map<String, dynamic>>> groups = {
-      "Today": [],
-      "Yesterday": [],
-      "Previous 7 Days": [],
-      "Older": [],
+      "आज (Today)": [],
+      "कल (Yesterday)": [],
+      "पिछले 7 दिन": [],
+      "पुराने परामर्श": [],
     };
 
     final now = DateTime.now();
@@ -494,19 +616,19 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
       } catch (_) {}
 
       if (dt == null) {
-        groups["Older"]!.add(s);
+        groups["पुराने परामर्श"]!.add(s);
         continue;
       }
 
       final dateOnly = DateTime(dt.year, dt.month, dt.day);
       if (dateOnly == today) {
-        groups["Today"]!.add(s);
+        groups["आज (Today)"]!.add(s);
       } else if (dateOnly == yesterday) {
-        groups["Yesterday"]!.add(s);
+        groups["कल (Yesterday)"]!.add(s);
       } else if (dateOnly.isAfter(sevenDaysAgo)) {
-        groups["Previous 7 Days"]!.add(s);
+        groups["पिछले 7 दिन"]!.add(s);
       } else {
-        groups["Older"]!.add(s);
+        groups["पुराने परामर्श"]!.add(s);
       }
     }
 
@@ -526,10 +648,8 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
         elevation: 0,
         leading: IconButton(
           icon: const Icon(Icons.menu_rounded, color: Color(0xFFF5B82A), size: 24),
-          onPressed: () {
-            _scaffoldKey.currentState?.openDrawer();
-          },
-          tooltip: 'Conversation History',
+          onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+          tooltip: 'परामर्श इतिहास (History)',
         ),
         title: Row(
           children: [
@@ -552,7 +672,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontFamily: 'Outfit',
-                      fontSize: 15.5,
+                      fontSize: 15,
                       fontWeight: FontWeight.bold,
                       color: Colors.white,
                     ),
@@ -562,7 +682,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
                       CircleAvatar(radius: 3.5, backgroundColor: Color(0xFF10B981)),
                       SizedBox(width: 4),
                       Text(
-                        "Sec. 173 BNSS • Groq AI",
+                        "धारा 173 BNSS • TrueFile AI",
                         style: TextStyle(fontSize: 11, color: Color(0xFF94A3B8)),
                       ),
                     ],
@@ -573,37 +693,62 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
           ],
         ),
         actions: [
+          // 🔊 PROMINENT AI VOICE TOGGLE WITH ARROW (Voice only starts when user turns ON)
+          GestureDetector(
+            onTap: _toggleVoice,
+            child: Container(
+              margin: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: _isVoiceEnabled
+                    ? const Color(0xFF10B981).withValues(alpha: 0.25)
+                    : const Color(0xFFF5B82A).withValues(alpha: 0.15),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: _isVoiceEnabled ? const Color(0xFF10B981) : const Color(0xFFF5B82A),
+                  width: 1.2,
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    _isVoiceEnabled ? "Voice ON" : "AI Voice ➔",
+                    style: TextStyle(
+                      color: _isVoiceEnabled ? const Color(0xFF10B981) : const Color(0xFFF5B82A),
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Icon(
+                    _isVoiceEnabled ? Icons.volume_up_rounded : Icons.volume_off_rounded,
+                    color: _isVoiceEnabled ? const Color(0xFF10B981) : const Color(0xFFF5B82A),
+                    size: 17,
+                  ),
+                ],
+              ),
+            ),
+          ),
+
           // Quick New Chat Action
           IconButton(
             icon: const Icon(Icons.edit_note_rounded, color: Color(0xFFF5B82A), size: 24),
-            tooltip: 'New Chat',
+            tooltip: 'नया परामर्श शुरू करें',
             onPressed: () {
+              _clearTemporaryChat();
               _initNewChat(initialGreeting: true);
               ScaffoldMessenger.of(context).showSnackBar(
                 const SnackBar(
-                  content: Text("Started a new conversation"),
+                  content: Text("नया परामर्श शुरू किया गया"),
                   duration: Duration(milliseconds: 1200),
                   backgroundColor: Color(0xFF0B0F19),
                 ),
               );
             },
           ),
-          // Audio Mute/Unmute
-          IconButton(
-            icon: Icon(
-              _isMuted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-              color: _isMuted ? Colors.white38 : const Color(0xFFF5B82A),
-              size: 22,
-            ),
-            onPressed: () {
-              setState(() {
-                _isMuted = !_isMuted;
-                if (_isMuted) _stopSpeaking();
-              });
-            },
-            tooltip: 'Toggle Voice Audio',
-          ),
-          // More Menu (Rename, Delete)
+
+          // Options Menu (Rename / Delete)
           if (_currentChatId != null)
             PopupMenuButton<String>(
               icon: const Icon(Icons.more_vert_rounded, color: Colors.white70),
@@ -626,7 +771,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
                     children: [
                       Icon(Icons.edit_rounded, color: Color(0xFFF5B82A), size: 18),
                       SizedBox(width: 10),
-                      Text("Rename Chat", style: TextStyle(color: Colors.white, fontSize: 14)),
+                      Text("नाम बदलें (Rename)", style: TextStyle(color: Colors.white, fontSize: 13.5)),
                     ],
                   ),
                 ),
@@ -636,7 +781,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
                     children: [
                       Icon(Icons.delete_outline_rounded, color: Color(0xFFEF4444), size: 18),
                       SizedBox(width: 10),
-                      Text("Delete Chat", style: TextStyle(color: Color(0xFFEF4444), fontSize: 14)),
+                      Text("हटाएँ (Delete)", style: TextStyle(color: Color(0xFFEF4444), fontSize: 13.5)),
                     ],
                   ),
                 ),
@@ -647,7 +792,48 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
       ),
       body: Column(
         children: [
-          // Loading session indicator
+          // 📢 ARROW HINT BANNER POINTING DIRECTLY TO AI VOICE
+          if (!_isVoiceEnabled && _showVoiceHint)
+            Container(
+              margin: const EdgeInsets.fromLTRB(14, 8, 14, 0),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xFF0B0F19),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: const Color(0xFFF5B82A).withValues(alpha: 0.6),
+                  width: 1.2,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.08),
+                    blurRadius: 6,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.info_outline_rounded, color: Color(0xFFF5B82A), size: 16),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      "AI आवाज़ बंद है। सुनने के लिए ऊपर ➔ 🔊 बटन दबाएं",
+                      style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w500),
+                    ),
+                  ),
+                  const Icon(Icons.arrow_upward_rounded, color: Color(0xFFF5B82A), size: 16),
+                  IconButton(
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(),
+                    icon: const Icon(Icons.close_rounded, color: Colors.white60, size: 16),
+                    onPressed: () => setState(() => _showVoiceHint = false),
+                  ),
+                ],
+              ),
+            ),
+
+          // Loading session messages indicator
           if (_isLoadingSessionMessages)
             Container(
               padding: const EdgeInsets.symmetric(vertical: 8),
@@ -662,7 +848,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
                   ),
                   SizedBox(width: 10),
                   Text(
-                    "Restoring conversation from database...",
+                    "पिछली बातचीत लोड हो रही है...",
                     style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
                   ),
                 ],
@@ -673,7 +859,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
           Expanded(
             child: ListView.builder(
               controller: _scrollController,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
               itemCount: _messages.length,
               itemBuilder: (context, index) {
                 final msg = _messages[index];
@@ -684,7 +870,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
                   child: Container(
                     margin: const EdgeInsets.only(bottom: 12),
                     constraints: BoxConstraints(
-                      maxWidth: MediaQuery.of(context).size.width * 0.78,
+                      maxWidth: MediaQuery.of(context).size.width * 0.82,
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -733,21 +919,30 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
                                   msg["text"] ?? "",
                                   style: TextStyle(
                                     fontSize: 14.5,
-                                    height: 1.45,
+                                    height: 1.5,
                                     color: isUser ? Colors.white : const Color(0xFF0F172A),
                                   ),
                                 ),
                                 if (!isUser) ...[
                                   const SizedBox(height: 6),
                                   GestureDetector(
-                                    onTap: () => _speak(msg["text"] ?? ""),
+                                    onTap: () {
+                                      // Explicitly speaking this individual message on click
+                                      String t = msg["text"] ?? "";
+                                      String cleanText = t.replaceAll(RegExp(r'\*+'), '');
+                                      cleanText = cleanText.replaceAll(RegExp(r'\[.*?\]'), '').trim();
+                                      bool isHindi = RegExp(r'[\u0900-\u097F]').hasMatch(cleanText);
+                                      flutterTts.setLanguage(isHindi ? "hi-IN" : "en-IN");
+                                      flutterTts.setSpeechRate(0.45);
+                                      flutterTts.speak(cleanText);
+                                    },
                                     child: Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: const [
                                         Icon(Icons.volume_up_outlined, size: 14, color: Color(0xFF94A3B8)),
                                         SizedBox(width: 4),
                                         Text(
-                                          "Listen",
+                                          "सुनें (Listen)",
                                           style: TextStyle(fontSize: 11, color: Color(0xFF94A3B8), fontWeight: FontWeight.w600),
                                         ),
                                       ],
@@ -779,7 +974,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
                   ),
                   const SizedBox(width: 10),
                   Text(
-                    "AI Assistant is analyzing...",
+                    "AI सहायक विश्लेषण कर रहा है...",
                     style: TextStyle(fontSize: 12, color: Colors.grey[600], fontStyle: FontStyle.italic),
                   ),
                 ],
@@ -833,7 +1028,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
                   ),
                   const SizedBox(width: 8),
 
-                  // Message Input
+                  // Message Input Field
                   Expanded(
                     child: TextField(
                       controller: _controller,
@@ -841,7 +1036,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
                       onSubmitted: (_) => _sendMessage(),
                       style: const TextStyle(fontSize: 14.5, color: Color(0xFF0F172A)),
                       decoration: InputDecoration(
-                        hintText: "type_message".tr,
+                        hintText: "अपना संदेश यहाँ लिखें...",
                         hintStyle: const TextStyle(fontSize: 14, color: Color(0xFF94A3B8)),
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(24),
@@ -912,7 +1107,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
                           ),
                         ),
                         Text(
-                          "FIR Drafting History",
+                          "एफ.आई.आर. परामर्श इतिहास",
                           style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11),
                         ),
                       ],
@@ -932,6 +1127,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
               child: InkWell(
                 onTap: () {
                   Navigator.pop(context);
+                  _clearTemporaryChat();
                   _initNewChat(initialGreeting: true);
                 },
                 borderRadius: BorderRadius.circular(14),
@@ -950,7 +1146,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
                       Icon(Icons.add_rounded, color: Color(0xFFF5B82A), size: 22),
                       SizedBox(width: 12),
                       Text(
-                        "Start New Consultation",
+                        "नया परामर्श शुरू करें (+ New)",
                         style: TextStyle(
                           color: Colors.white,
                           fontSize: 14,
@@ -971,7 +1167,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
                 onChanged: (val) => setState(() => _historySearchQuery = val),
                 style: const TextStyle(color: Colors.white, fontSize: 13),
                 decoration: InputDecoration(
-                  hintText: "Search conversations...",
+                  hintText: "बातचीत खोजें (Search)...",
                   hintStyle: const TextStyle(color: Color(0xFF64748B), fontSize: 13),
                   prefixIcon: const Icon(Icons.search_rounded, color: Color(0xFF64748B), size: 18),
                   suffixIcon: _historySearchQuery.isNotEmpty
@@ -1012,13 +1208,13 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
                                 Icon(Icons.chat_bubble_outline_rounded, color: Color(0xFF475569), size: 40),
                                 SizedBox(height: 12),
                                 Text(
-                                  "No previous consultations yet.",
+                                  "कोई पुराना परामर्श नहीं मिला",
                                   textAlign: TextAlign.center,
                                   style: TextStyle(color: Color(0xFF94A3B8), fontSize: 13),
                                 ),
                                 SizedBox(height: 4),
                                 Text(
-                                  "Start talking to the AI assistant to save your chat sessions.",
+                                  "AI सहायक के साथ बातचीत यहाँ सुरक्षित रहेगी।",
                                   textAlign: TextAlign.center,
                                   style: TextStyle(color: Color(0xFF64748B), fontSize: 11),
                                 ),
@@ -1070,7 +1266,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
                   ),
                   IconButton(
                     icon: const Icon(Icons.refresh_rounded, color: Color(0xFFF5B82A), size: 18),
-                    tooltip: 'Sync History',
+                    tooltip: 'इतिहास सिंक करें',
                     onPressed: () => _loadSessions(autoResumeLatest: false),
                   ),
                 ],
@@ -1084,7 +1280,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
 
   Widget _buildSessionItem(Map<String, dynamic> s) {
     final chatId = s["chat_id"]?.toString() ?? "";
-    final title = s["title"]?.toString() ?? "FIR Consultation";
+    final title = s["title"]?.toString() ?? "परामर्श";
     final lastMsg = s["last_message"]?.toString() ?? "";
     final isSelected = _currentChatId == chatId;
 
@@ -1144,7 +1340,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
                 children: [
                   Icon(Icons.edit_rounded, color: Color(0xFFF5B82A), size: 16),
                   SizedBox(width: 8),
-                  Text("Rename", style: TextStyle(color: Colors.white, fontSize: 13)),
+                  Text("नाम बदलें", style: TextStyle(color: Colors.white, fontSize: 13)),
                 ],
               ),
             ),
@@ -1154,7 +1350,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
                 children: [
                   Icon(Icons.delete_outline_rounded, color: Color(0xFFEF4444), size: 16),
                   SizedBox(width: 8),
-                  Text("Delete", style: TextStyle(color: Color(0xFFEF4444), fontSize: 13)),
+                  Text("हटाएँ", style: TextStyle(color: Color(0xFFEF4444), fontSize: 13)),
                 ],
               ),
             ),
