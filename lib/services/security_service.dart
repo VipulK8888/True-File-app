@@ -18,7 +18,6 @@ class SecurityService {
   static const String _kPinPrefix = 'sec_pin_hash_';
   static const String _kPatternPrefix = 'sec_pattern_hash_';
   static const String _kFingerprintPrefix = 'sec_fp_enabled_';
-  static const String _kFaceLockPrefix = 'sec_face_enabled_';
   static const String _kLockTypePrefix = 'sec_lock_type_';
   static const String _kSetupDonePrefix = 'sec_setup_done_';
   static const String _kLastEmailKey = 'sec_last_active_email';
@@ -283,11 +282,6 @@ class SecurityService {
     }
   }
 
-  static Future<bool> hasFaceHardware() async {
-    // Face lock is supported on mobile devices via camera or biometric sensors
-    return true;
-  }
-
   static Future<bool> isFingerprintEnabled(String email) async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getBool(_kFingerprintPrefix + email.trim().toLowerCase()) ?? false;
@@ -297,18 +291,6 @@ class SecurityService {
     final prefs = await SharedPreferences.getInstance();
     final cleanEmail = email.trim().toLowerCase();
     await prefs.setBool(_kFingerprintPrefix + cleanEmail, enabled);
-    await syncSecuritySettingsToBackend(cleanEmail);
-  }
-
-  static Future<bool> isFaceLockEnabled(String email) async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(_kFaceLockPrefix + email.trim().toLowerCase()) ?? false;
-  }
-
-  static Future<void> setFaceLockEnabled(String email, bool enabled) async {
-    final prefs = await SharedPreferences.getInstance();
-    final cleanEmail = email.trim().toLowerCase();
-    await prefs.setBool(_kFaceLockPrefix + cleanEmail, enabled);
     await syncSecuritySettingsToBackend(cleanEmail);
   }
 
@@ -345,9 +327,8 @@ class SecurityService {
     final pinSet = await isPinSet(cleanEmail);
     final patternSet = await isPatternSet(cleanEmail);
     final fpEnabled = await isFingerprintEnabled(cleanEmail);
-    final faceEnabled = await isFaceLockEnabled(cleanEmail);
 
-    return pinSet || patternSet || fpEnabled || faceEnabled;
+    return pinSet || patternSet || fpEnabled;
   }
 
   static Future<bool> hasCompletedSecuritySetup(String email) async {
@@ -372,7 +353,6 @@ class SecurityService {
     final pinHash = prefs.getString(_kPinPrefix + cleanEmail);
     final patternHash = prefs.getString(_kPatternPrefix + cleanEmail);
     final fpEnabled = prefs.getBool(_kFingerprintPrefix + cleanEmail) ?? false;
-    final faceEnabled = prefs.getBool(_kFaceLockPrefix + cleanEmail) ?? false;
     final lockType = prefs.getString(_kLockTypePrefix + cleanEmail) ?? 'none';
     final setupDone = prefs.getBool(_kSetupDonePrefix + cleanEmail) ?? false;
 
@@ -380,14 +360,12 @@ class SecurityService {
       'pin_hash': pinHash,
       'pattern_hash': patternHash,
       'fingerprint_enabled': fpEnabled,
-      'face_lock_enabled': faceEnabled,
-      'face_template': null,
       'lock_type': lockType,
       'setup_done': setupDone,
     };
 
     ApiService.updateSecuritySettings(email: cleanEmail, settings: settings).then((res) {
-      debugPrint("✅ Synced security settings to backend DB: ${res['status']} (Face: $faceEnabled)");
+      debugPrint("✅ Synced security settings to backend DB: ${res['status']} (Fingerprint: $fpEnabled)");
     }).catchError((e) {
       debugPrint("Note: Security settings sync pending internet: $e");
     });
@@ -409,13 +387,10 @@ class SecurityService {
     if (settings['fingerprint_enabled'] != null) {
       await prefs.setBool(_kFingerprintPrefix + cleanEmail, settings['fingerprint_enabled'] == true);
     }
-    if (settings['face_lock_enabled'] != null) {
-      await prefs.setBool(_kFaceLockPrefix + cleanEmail, settings['face_lock_enabled'] == true);
-    }
     if (settings['lock_type'] != null && settings['lock_type'].toString().isNotEmpty) {
       await prefs.setString(_kLockTypePrefix + cleanEmail, settings['lock_type'].toString());
     }
-    if (settings['setup_done'] == true || (settings['face_lock_enabled'] == true || settings['pin_hash'] != null || settings['pattern_hash'] != null)) {
+    if (settings['setup_done'] == true || (settings['fingerprint_enabled'] == true || settings['pin_hash'] != null || settings['pattern_hash'] != null)) {
       await prefs.setBool(_kSetupDonePrefix + cleanEmail, true);
     }
     debugPrint("✅ Restored user security settings from backend DB for $cleanEmail");
@@ -427,7 +402,6 @@ class SecurityService {
     await prefs.remove(_kPinPrefix + cleanEmail);
     await prefs.remove(_kPatternPrefix + cleanEmail);
     await prefs.remove(_kFingerprintPrefix + cleanEmail);
-    await prefs.remove(_kFaceLockPrefix + cleanEmail);
     await prefs.remove(_kLockTypePrefix + cleanEmail);
     await prefs.remove(_kSetupDonePrefix + cleanEmail);
     await syncSecuritySettingsToBackend(cleanEmail);

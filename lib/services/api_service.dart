@@ -234,14 +234,52 @@ class ApiService {
   }
 
   // ==============================
-  // 🤖 CHAT WITH AI BOT
+  // 🤖 CHAT WITH AI BOT (PERSISTENT SESSIONS)
   // ==============================
-  static Future<Map<String, dynamic>> chatWithBot(List<Map<String, String>> messages) async {
+  static Future<Map<String, dynamic>> chatWithBot(
+    List<Map<String, String>> messages, {
+    String? chatId,
+    String? userEmail,
+  }) async {
     var url = Uri.parse("$baseUrl/chat");
+    final Map<String, dynamic> payload = {
+      "messages": messages,
+    };
+    if (chatId != null && chatId.isNotEmpty) {
+      payload["chat_id"] = chatId;
+    }
+    if (userEmail != null && userEmail.isNotEmpty) {
+      payload["user_email"] = userEmail.trim().toLowerCase();
+    }
     return _handleRequest(http.post(
       url,
       headers: {"Content-Type": "application/json"},
-      body: jsonEncode({"messages": messages}),
+      body: jsonEncode(payload),
+    ));
+  }
+
+  static Future<Map<String, dynamic>> getChatSessions(String email) async {
+    final cleanEmail = email.trim().toLowerCase();
+    var url = Uri.parse("$baseUrl/chat/sessions/$cleanEmail");
+    return _handleRequest(http.get(url));
+  }
+
+  static Future<Map<String, dynamic>> getChatSession(String chatId) async {
+    var url = Uri.parse("$baseUrl/chat/session/$chatId");
+    return _handleRequest(http.get(url));
+  }
+
+  static Future<Map<String, dynamic>> deleteChatSession(String chatId) async {
+    var url = Uri.parse("$baseUrl/chat/session/$chatId");
+    return _handleRequest(http.delete(url));
+  }
+
+  static Future<Map<String, dynamic>> renameChatSession(String chatId, String newTitle) async {
+    var url = Uri.parse("$baseUrl/chat/session/$chatId/rename");
+    return _handleRequest(http.post(
+      url,
+      headers: {"Content-Type": "application/json"},
+      body: jsonEncode({"title": newTitle.trim()}),
     ));
   }
 
