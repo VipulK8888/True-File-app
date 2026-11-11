@@ -52,7 +52,8 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
     )..repeat(reverse: true);
 
     _initNewChat(initialGreeting: true);
-    _loadSessions();
+    // Auto-resume latest conversation if available
+    _loadSessions(autoResumeLatest: true);
     _initTtsAndSpeak();
   }
 
@@ -70,16 +71,28 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
     });
   }
 
-  Future<void> _loadSessions() async {
+  Future<void> _loadSessions({bool autoResumeLatest = false}) async {
     setState(() => _isLoadingSessions = true);
     try {
       final res = await ApiService.getChatSessions(widget.email);
       if (res["status"] == "success" && res["sessions"] != null) {
         if (mounted) {
+          final sessions = List<Map<String, dynamic>>.from(res["sessions"]);
           setState(() {
-            _chatSessions = List<Map<String, dynamic>>.from(res["sessions"]);
+            _chatSessions = sessions;
             _isLoadingSessions = false;
           });
+
+          // Auto-resume: if user has a recent session and currently on an untouched New Chat,
+          // automatically resume their latest in-progress conversation!
+          if (autoResumeLatest && _currentChatId == null && _messages.length <= 1 && sessions.isNotEmpty) {
+            final latest = sessions.first;
+            final latestId = latest["chat_id"]?.toString();
+            final latestTitle = latest["title"]?.toString() ?? "Consultation";
+            if (latestId != null && latestId.isNotEmpty) {
+              _selectSession(latestId, latestTitle);
+            }
+          }
         }
       } else {
         if (mounted) setState(() => _isLoadingSessions = false);
@@ -91,12 +104,12 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
   }
 
   Future<void> _selectSession(String chatId, String title) async {
-    // Close Drawer
+    // Close Drawer if open
     if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
       Navigator.pop(context);
     }
 
-    if (_currentChatId == chatId) return;
+    if (_currentChatId == chatId && _messages.length > 1) return;
 
     setState(() {
       _isLoadingSessionMessages = true;
@@ -369,8 +382,8 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
           _currentTitle = newTitle;
         }
 
-        // Refresh sessions list in background
-        _loadSessions();
+        // Refresh sessions list in background without resetting active chat
+        _loadSessions(autoResumeLatest: false);
 
         final langMatch = RegExp(r'^\[([-a-zA-Z]+)\]\s*').firstMatch(replyText);
         if (langMatch != null) {
@@ -1058,7 +1071,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
                   IconButton(
                     icon: const Icon(Icons.refresh_rounded, color: Color(0xFFF5B82A), size: 18),
                     tooltip: 'Sync History',
-                    onPressed: _loadSessions,
+                    onPressed: () => _loadSessions(autoResumeLatest: false),
                   ),
                 ],
               ),
