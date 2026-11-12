@@ -21,7 +21,6 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
   bool _hasPin = false;
   bool _hasPattern = false;
   bool _fingerprintEnabled = false;
-  bool _faceLockEnabled = false;
 
   bool _hasFpHardware = false;
   bool _loading = true;
@@ -38,7 +37,6 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
     final hasPin = await SecurityService.isPinSet(widget.email);
     final hasPattern = await SecurityService.isPatternSet(widget.email);
     final fpEnabled = await SecurityService.isFingerprintEnabled(widget.email);
-    final faceEnabled = await SecurityService.isFaceLockEnabled(widget.email);
 
     final fpHardware = await SecurityService.hasFingerprintHardware();
     final bioSupported = await SecurityService.isBiometricsSupported();
@@ -48,7 +46,6 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
         _hasPin = hasPin;
         _hasPattern = hasPattern;
         _fingerprintEnabled = fpEnabled;
-        _faceLockEnabled = faceEnabled;
         _hasFpHardware = fpHardware || bioSupported;
         _loading = false;
       });
@@ -108,7 +105,6 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
                             _buildStatusPill("PIN Lock", _hasPin),
                             _buildStatusPill("Pattern Lock", _hasPattern),
                             _buildStatusPill("Fingerprint", _fingerprintEnabled),
-                            _buildStatusPill("Face Lock", _faceLockEnabled),
                           ],
                         ),
                       ],
@@ -212,52 +208,6 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
                   ),
                   const SizedBox(height: 12),
 
-                  // Face Lock Tile — Uses Phone's Native Lockscreen Face Lock
-                  _buildSwitchCard(
-                    icon: Icons.face_rounded,
-                    title: "Face Lock",
-                    subtitle: _faceLockEnabled
-                        ? "Phone lockscreen Face Lock is active for TrueFile"
-                        : "Unlock TrueFile using your phone's lockscreen Face Lock",
-                    enabled: _faceLockEnabled,
-                    available: true,
-                    onChanged: (val) async {
-                      if (val) {
-                        // Authenticate using device's native lockscreen Face Unlock / Biometrics
-                        final ok = await SecurityService.authenticateWithBiometrics(
-                          reason: "Look at your screen or scan biometrics to activate Face Lock for TrueFile",
-                          biometricOnly: true,
-                        );
-                        if (ok == true) {
-                          await SecurityService.setFaceLockEnabled(widget.email, true);
-                          if (mounted) setState(() => _faceLockEnabled = true);
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text("✅ Phone Face Lock activated for TrueFile!"),
-                                backgroundColor: Color(0xFF10B981),
-                              ),
-                            );
-                          }
-                        } else {
-                          if (mounted) setState(() => _faceLockEnabled = false);
-                        }
-                      } else {
-                        // Turning OFF: Clear face lock locally & sync to backend database
-                        await SecurityService.setFaceLockEnabled(widget.email, false);
-                        if (mounted) setState(() => _faceLockEnabled = false);
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text("Face Lock turned off & cleared from database."),
-                              backgroundColor: Color(0xFF64748B),
-                            ),
-                          );
-                        }
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 28),
 
                   // Section: Account Credentials (Password change for old/new users)
                   const Text(
@@ -300,7 +250,7 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
                   const SizedBox(height: 16),
 
                   // Test Lock Button
-                  if (_hasPin || _hasPattern || _fingerprintEnabled || _faceLockEnabled) ...[
+                  if (_hasPin || _hasPattern || _fingerprintEnabled) ...[
                     OutlinedButton.icon(
                       onPressed: () async {
                         final unlocked = await Navigator.push<bool>(

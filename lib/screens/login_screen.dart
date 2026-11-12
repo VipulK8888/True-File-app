@@ -118,7 +118,7 @@ class _LoginScreenState extends State<LoginScreen> {
         );
         await SecurityService.setLastActiveEmail(userEmail);
 
-        // Restore user's database security settings (PIN, Pattern, Face, Fingerprint) from backend
+        // Restore user's database security settings (PIN, Pattern, Fingerprint) from backend
         if (response["security_settings"] != null) {
           await SecurityService.restoreSecuritySettingsFromBackend(
             userEmail,
@@ -136,7 +136,7 @@ class _LoginScreenState extends State<LoginScreen> {
         if (!mounted) return;
 
         if (hasLock) {
-          // If returning user has a lock configured (PIN, Pattern, Face, Fingerprint),
+          // If returning user has a lock configured (PIN, Pattern, Fingerprint),
           // challenge them with AppLockScreen BEFORE granting access!
           Navigator.pushReplacement(
             context,

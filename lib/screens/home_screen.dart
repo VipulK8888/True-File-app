@@ -694,7 +694,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   Expanded(
                     child: _buildServiceCard(
                       title: "Security & Locks",
-                      subtitle: "Face, PIN, Fingerprint",
+                      subtitle: "PIN, Pattern, Fingerprint",
                       icon: Icons.shield_rounded,
                       iconBg: const Color(0xFFFEF3C7),
                       iconColor: const Color(0xFFD97706),

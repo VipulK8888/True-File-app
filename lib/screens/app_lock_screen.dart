@@ -31,7 +31,6 @@ class _AppLockScreenState extends State<AppLockScreen> {
   bool _hasPin = false;
   bool _hasPattern = false;
   bool _fingerprintEnabled = false;
-  bool _faceLockEnabled = false;
 
   bool _isLoading = true;
   bool _isError = false;
@@ -50,7 +49,6 @@ class _AppLockScreenState extends State<AppLockScreen> {
     final hasPin = await SecurityService.isPinSet(cleanEmail);
     final hasPattern = await SecurityService.isPatternSet(cleanEmail);
     final fpEnabled = await SecurityService.isFingerprintEnabled(cleanEmail);
-    final faceEnabled = await SecurityService.isFaceLockEnabled(cleanEmail);
     final primaryType = await SecurityService.getActiveLockType(cleanEmail);
 
     SecurityLockType displayType = primaryType;
@@ -67,16 +65,13 @@ class _AppLockScreenState extends State<AppLockScreen> {
         _hasPin = hasPin;
         _hasPattern = hasPattern;
         _fingerprintEnabled = fpEnabled;
-        _faceLockEnabled = faceEnabled;
         _currentLockType = displayType;
         _isLoading = false;
       });
 
-      // Auto trigger biometric or face scan if enabled
+      // Auto trigger fingerprint if enabled
       if (widget.autoBiometric) {
-        if (_faceLockEnabled) {
-          Future.delayed(const Duration(milliseconds: 300), _scanFaceToUnlock);
-        } else if (_fingerprintEnabled) {
+        if (_fingerprintEnabled) {
           Future.delayed(const Duration(milliseconds: 300), _tryBiometrics);
         }
       }
@@ -122,16 +117,6 @@ class _AppLockScreenState extends State<AppLockScreen> {
         (route) => false,
         arguments: {'email': email, 'name': name},
       );
-    }
-  }
-
-  Future<void> _scanFaceToUnlock() async {
-    final ok = await SecurityService.authenticateWithBiometrics(
-      reason: "Look at your screen to unlock TrueFile",
-      biometricOnly: true,
-    );
-    if (ok == true && mounted) {
-      _completeUnlock();
     }
   }
 
@@ -274,7 +259,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
       );
     }
 
-    final hasBiometric = _fingerprintEnabled || _faceLockEnabled;
+    final hasBiometric = _fingerprintEnabled;
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
@@ -357,45 +342,19 @@ class _AppLockScreenState extends State<AppLockScreen> {
                   ),
                 )
               else if (hasBiometric)
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
+                Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (_faceLockEnabled)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16.0),
-                        child: Column(
-                          children: [
-                            IconButton(
-                              iconSize: 72,
-                              icon: const Icon(Icons.face_rounded, color: Color(0xFF0F172A)),
-                              onPressed: _scanFaceToUnlock,
-                            ),
-                            const SizedBox(height: 6),
-                            const Text(
-                              "Scan Face",
-                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF0F172A)),
-                            ),
-                          ],
-                        ),
-                      ),
-                    if (_fingerprintEnabled)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16.0),
-                        child: Column(
-                          children: [
-                            IconButton(
-                              iconSize: 72,
-                              icon: const Icon(Icons.fingerprint_rounded, color: Color(0xFF0F172A)),
-                              onPressed: _tryBiometrics,
-                            ),
-                            const SizedBox(height: 6),
-                            const Text(
-                              "Fingerprint",
-                              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF0F172A)),
-                            ),
-                          ],
-                        ),
-                      ),
+                    IconButton(
+                      iconSize: 72,
+                      icon: const Icon(Icons.fingerprint_rounded, color: Color(0xFF0F172A)),
+                      onPressed: _tryBiometrics,
+                    ),
+                    const SizedBox(height: 6),
+                    const Text(
+                      "Touch Fingerprint Sensor",
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF0F172A)),
+                    ),
                   ],
                 ),
 
@@ -405,14 +364,6 @@ class _AppLockScreenState extends State<AppLockScreen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                 children: [
-                  // Face Lock Quick Trigger
-                  if (_faceLockEnabled && _currentLockType != SecurityLockType.none)
-                    IconButton(
-                      icon: const Icon(Icons.face_rounded, size: 28, color: Color(0xFF0F172A)),
-                      tooltip: "Scan Face",
-                      onPressed: _scanFaceToUnlock,
-                    ),
-
                   // Fingerprint Quick Trigger
                   if (_fingerprintEnabled && _currentLockType != SecurityLockType.none)
                     IconButton(

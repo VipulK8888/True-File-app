@@ -38,7 +38,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool _hasPin = false;
   bool _hasPattern = false;
   bool _hasFp = false;
-  bool _hasFace = false;
 
   bool _isLoading = false;
   bool _isSaving = false;
@@ -73,7 +72,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final hasPin = await SecurityService.isPinSet(widget.email);
     final hasPattern = await SecurityService.isPatternSet(widget.email);
     final hasFp = await SecurityService.isFingerprintEnabled(widget.email);
-    final hasFace = await SecurityService.isFaceLockEnabled(widget.email);
 
     if (!mounted) return;
     setState(() {
@@ -81,7 +79,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
       _hasPin = hasPin;
       _hasPattern = hasPattern;
       _hasFp = hasFp;
-      _hasFace = hasFace;
     });
 
     if (res["status"] == "success" || res["status"] == "done") {
@@ -492,7 +489,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF0F172A)),
                     ),
                     Text(
-                      "Face Lock, Fingerprint, PIN, Pattern & Password",
+                      "Fingerprint, PIN, Pattern & Password",
                       style: TextStyle(fontSize: 11, color: Color(0xFF64748B)),
                     ),
                   ],
@@ -508,7 +505,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
               _buildLockBadge("PIN", _hasPin),
               _buildLockBadge("Pattern", _hasPattern),
               _buildLockBadge("Fingerprint", _hasFp),
-              _buildLockBadge("Face Lock", _hasFace),
             ],
           ),
           const SizedBox(height: 16),

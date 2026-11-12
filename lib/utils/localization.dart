@@ -87,7 +87,6 @@ class AppLocals {
       'pin_lock': 'PIN Lock',
       'pattern_lock': 'Pattern Lock',
       'fingerprint_unlock': 'Fingerprint Unlock',
-      'face_lock': 'Face Lock',
       'change_password': 'Change Password',
     },
     'hi': {
@@ -166,7 +165,6 @@ class AppLocals {
       'pin_lock': 'पिन लॉक',
       'pattern_lock': 'पैटर्न लॉक',
       'fingerprint_unlock': 'फिंगरप्रिंट अनलॉक',
-      'face_lock': 'फेस लॉक',
       'change_password': 'पासवर्ड बदलें',
     },
     'mr': {
@@ -245,7 +243,6 @@ class AppLocals {
       'pin_lock': 'पिन लॉक',
       'pattern_lock': 'पॅटर्न लॉक',
       'fingerprint_unlock': 'फिंगरप्रिंट अनलॉक',
-      'face_lock': 'फेस लॉक',
       'change_password': 'पासवर्ड बदला',
     }
   };

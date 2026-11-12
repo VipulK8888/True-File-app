@@ -220,7 +220,7 @@ class SupabaseService {
     );
     await SecurityService.setLastActiveEmail(email);
 
-    // Restore user's database security settings (PIN, Pattern, Face, Fingerprint) from backend
+    // Restore user's database security settings (PIN, Pattern, Fingerprint) from backend
     if (authResponse["security_settings"] != null) {
       await SecurityService.restoreSecuritySettingsFromBackend(
         email,
@@ -248,7 +248,7 @@ class SupabaseService {
     if (!context.mounted) return;
 
     if (hasLock) {
-      // Returning user has security credentials (PIN, Pattern, Face, Fingerprint) in database:
+      // Returning user has security credentials (PIN, Pattern, Fingerprint) in database:
       // Require unlock before granting access!
       Navigator.pushReplacement(
         context,

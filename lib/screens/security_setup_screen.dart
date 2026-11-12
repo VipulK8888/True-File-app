@@ -23,7 +23,6 @@ class _SecuritySetupScreenState extends State<SecuritySetupScreen> {
   bool _hasPin = false;
   bool _hasPattern = false;
   bool _fingerprintEnabled = false;
-  bool _faceLockEnabled = false;
 
   bool _hasFpHardware = false;
   bool _loading = true;
@@ -40,7 +39,6 @@ class _SecuritySetupScreenState extends State<SecuritySetupScreen> {
     final hasPin = await SecurityService.isPinSet(widget.email);
     final hasPattern = await SecurityService.isPatternSet(widget.email);
     final fpEnabled = await SecurityService.isFingerprintEnabled(widget.email);
-    final faceEnabled = await SecurityService.isFaceLockEnabled(widget.email);
 
     final fpHardware = await SecurityService.hasFingerprintHardware();
     final bioSupported = await SecurityService.isBiometricsSupported();
@@ -50,7 +48,6 @@ class _SecuritySetupScreenState extends State<SecuritySetupScreen> {
         _hasPin = hasPin;
         _hasPattern = hasPattern;
         _fingerprintEnabled = fpEnabled;
-        _faceLockEnabled = faceEnabled;
         // If device has generic biometrics, allow fingerprint
         _hasFpHardware = fpHardware || bioSupported;
         _loading = false;
@@ -194,7 +191,7 @@ class _SecuritySetupScreenState extends State<SecuritySetupScreen> {
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
-                                  "PIN & Pattern are optional. You can set one, both, or use Biometrics (Fingerprint / Face Lock).",
+                                  "PIN & Pattern are optional. You can set one, both, or use Fingerprint Unlock.",
                                   style: TextStyle(
                                     color: Colors.white.withValues(alpha: 0.8),
                                     fontSize: 12,
@@ -289,52 +286,6 @@ class _SecuritySetupScreenState extends State<SecuritySetupScreen> {
                         }
                         await SecurityService.setFingerprintEnabled(widget.email, val);
                         setState(() => _fingerprintEnabled = val);
-                      },
-                    ),
-                    const SizedBox(height: 12),
-
-                    // Face Lock Switch
-                    _buildBiometricTile(
-                      icon: Icons.face_rounded,
-                      title: "Face Lock",
-                      subtitle: _faceLockEnabled
-                          ? "Phone lockscreen Face Lock is active for TrueFile"
-                          : "Unlock TrueFile using your phone's lockscreen Face Lock",
-                      enabled: _faceLockEnabled,
-                      available: true,
-                      onChanged: (val) async {
-                        if (val) {
-                          // Authenticate using device's native lockscreen Face Unlock / Biometrics
-                          final ok = await SecurityService.authenticateWithBiometrics(
-                            reason: "Look at your screen or scan biometrics to activate Face Lock for TrueFile",
-                            biometricOnly: true,
-                          );
-                          if (ok == true) {
-                            await SecurityService.setFaceLockEnabled(widget.email, true);
-                            if (mounted) setState(() => _faceLockEnabled = true);
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text("✅ Phone Face Lock activated for TrueFile!"),
-                                  backgroundColor: Color(0xFF10B981),
-                                ),
-                              );
-                            }
-                          } else {
-                            if (mounted) setState(() => _faceLockEnabled = false);
-                          }
-                        } else {
-                          await SecurityService.setFaceLockEnabled(widget.email, false);
-                          if (mounted) setState(() => _faceLockEnabled = false);
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text("Face Lock turned off."),
-                                backgroundColor: Color(0xFF64748B),
-                              ),
-                            );
-                          }
-                        }
                       },
                     ),
                     const SizedBox(height: 36),
