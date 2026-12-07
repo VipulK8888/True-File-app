@@ -1,0 +1,14 @@
+flask==3.0.2
+flask-cors==4.0.0
+pymongo==4.6.2
+reportlab==4.1.0
+deep-translator==1.11.4
+spacy==3.7.2
+groq==0.15.0
+Pillow==10.3.0
+opencv-python-headless==4.9.0.80
+numpy==1.26.4
+python-dateutil==2.8.2
+requests==2.31.0
+https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.7.1/en_core_web_sm-3.7.1.tar.gz
+gunicorn
