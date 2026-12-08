@@ -9,6 +9,11 @@ import 'chatbot_screen.dart';
 import 'history_screen.dart';
 import 'profile_screen.dart';
 import 'security_settings_screen.dart';
+import 'jurisdiction_assistant_screen.dart';
+import 'zero_fir_screen.dart';
+import 'portal_finder_screen.dart';
+import 'legal_awareness_screen.dart';
+import 'privacy_settings_screen.dart';
 import '../utils/localization.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -444,7 +449,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: const [
                             Text(
-                              "Identity Verification Required",
+                              "Optional Profile KYC",
                               style: TextStyle(
                                 fontFamily: 'Outfit',
                                 fontSize: 13,
@@ -454,7 +459,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             ),
                             SizedBox(height: 2),
                             Text(
-                              "Upload Aadhaar and PAN in profile to enable 1-click FIR filing.",
+                              "Drafting works without KYC. Add Aadhaar/PAN only if submitting via official portals.",
                               style: TextStyle(fontSize: 11, color: Color(0xFFB45309)),
                             ),
                           ],
@@ -476,7 +481,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         ),
                         child: const Text(
-                          "Verify Now",
+                          "Optional Setup",
                           style: TextStyle(
                             fontFamily: 'Outfit',
                             fontSize: 12,
@@ -592,7 +597,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                           const SizedBox(height: 14),
                           const Text(
-                            "Speak or chat in your language. AI structures the official 15-point FIR report according to Section 173 B.N.S.S. (BNS 2023) automatically.",
+                            "Speak or chat in your language. Adaptive AI asks relevant follow-ups, preserves uncertain facts, checks quality, and structures your Citizen Complaint Draft (BNS / Sec. 173 BNSS 2023).",
                             style: TextStyle(
                               fontSize: 12.5,
                               color: Color(0xFFCBD5E1),
@@ -648,7 +653,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               const SizedBox(height: 12),
 
-              // 2x2 Services Grid
+              // Citizen Tools & Services Grid
               Row(
                 children: [
                   Expanded(
@@ -663,6 +668,86 @@ class _HomeScreenState extends State<HomeScreen> {
                           context,
                           MaterialPageRoute(
                             builder: (_) => ManualDraftScreen(email: widget.email, name: widget.name),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _buildServiceCard(
+                      title: "smart_jurisdiction".tr,
+                      subtitle: "smart_jurisdiction_sub".tr,
+                      icon: Icons.map_rounded,
+                      iconBg: const Color(0xFFF0FDFA),
+                      iconColor: const Color(0xFF0D9488),
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => JurisdictionAssistantScreen(email: widget.email),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: _buildServiceCard(
+                      title: "zero_fir".tr,
+                      subtitle: "zero_fir_sub".tr,
+                      icon: Icons.transfer_within_a_station_rounded,
+                      iconBg: const Color(0xFFFFFBEB),
+                      iconColor: const Color(0xFFD97706),
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => ZeroFirScreen(email: widget.email),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _buildServiceCard(
+                      title: "official_portals".tr,
+                      subtitle: "official_portals_sub".tr,
+                      icon: Icons.public_rounded,
+                      iconBg: const Color(0xFFEEF2FF),
+                      iconColor: const Color(0xFF4F46E5),
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const PortalFinderScreen(),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: _buildServiceCard(
+                      title: "legal_awareness".tr,
+                      subtitle: "legal_awareness_sub".tr,
+                      icon: Icons.gavel_rounded,
+                      iconBg: const Color(0xFFF1F5F9),
+                      iconColor: const Color(0xFF0F172A),
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const LegalAwarenessScreen(),
                           ),
                         );
                       },
@@ -693,34 +778,86 @@ class _HomeScreenState extends State<HomeScreen> {
                 children: [
                   Expanded(
                     child: _buildServiceCard(
-                      title: "Security & Locks",
-                      subtitle: "PIN, Pattern, Fingerprint",
-                      icon: Icons.shield_rounded,
-                      iconBg: const Color(0xFFFEF3C7),
-                      iconColor: const Color(0xFFD97706),
+                      title: "my_profile".tr,
+                      subtitle: "Optional KYC & Account",
+                      icon: Icons.badge_outlined,
+                      iconBg: const Color(0xFFF5F3FF),
+                      iconColor: const Color(0xFF7C3AED),
                       onTap: () {
                         Navigator.push(
                           context,
                           MaterialPageRoute(
-                            builder: (_) => SecuritySettingsScreen(email: widget.email, name: widget.name),
+                            builder: (_) => ProfileScreen(email: widget.email, name: widget.name),
                           ),
-                        );
+                        ).then((_) => _checkProfileStatus());
                       },
                     ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: _buildServiceCard(
-                      title: "Emergency SOS",
-                      subtitle: "Direct Call Police 100",
-                      icon: Icons.emergency_rounded,
-                      iconBg: const Color(0xFFFEF2F2),
-                      iconColor: const Color(0xFFDC2626),
-                      borderColor: const Color(0xFFFCA5A5).withValues(alpha: 0.6),
-                      onTap: () => _callSOS(context),
+                      title: "privacy_controls".tr,
+                      subtitle: "privacy_controls_sub".tr,
+                      icon: Icons.privacy_tip_rounded,
+                      iconBg: const Color(0xFFE0F2FE),
+                      iconColor: const Color(0xFF0284C7),
+                      onTap: () {
+                        showModalBottomSheet(
+                          context: context,
+                          shape: const RoundedRectangleBorder(
+                            borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+                          ),
+                          builder: (ctx) => Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                ListTile(
+                                  leading: const Icon(Icons.lock_outline_rounded, color: Color(0xFFD97706)),
+                                  title: const Text("App Security & Locks", style: TextStyle(fontWeight: FontWeight.bold)),
+                                  subtitle: const Text("PIN, Pattern, Fingerprint & Password"),
+                                  onTap: () {
+                                    Navigator.pop(ctx);
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => SecuritySettingsScreen(email: widget.email, name: widget.name),
+                                      ),
+                                    );
+                                  },
+                                ),
+                                ListTile(
+                                  leading: const Icon(Icons.privacy_tip_outlined, color: Color(0xFF0284C7)),
+                                  title: const Text("Privacy, Consent & Erasure", style: TextStyle(fontWeight: FontWeight.bold)),
+                                  subtitle: const Text("AI training opt-out, KYC deletion & audit logs"),
+                                  onTap: () {
+                                    Navigator.pop(ctx);
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => PrivacySettingsScreen(email: widget.email),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
                     ),
                   ),
                 ],
+              ),
+              const SizedBox(height: 12),
+              _buildServiceCard(
+                title: "Emergency SOS",
+                subtitle: "Direct Call Police 100 / 112",
+                icon: Icons.emergency_rounded,
+                iconBg: const Color(0xFFFEF2F2),
+                iconColor: const Color(0xFFDC2626),
+                borderColor: const Color(0xFFFCA5A5).withValues(alpha: 0.6),
+                onTap: () => _callSOS(context),
               ),
 
               const SizedBox(height: 24),

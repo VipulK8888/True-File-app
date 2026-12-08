@@ -9,6 +9,7 @@ import '../widgets/custom_text_field.dart';
 import '../widgets/primary_button.dart';
 import '../widgets/security_dialogs.dart';
 import '../utils/localization.dart';
+import 'privacy_settings_screen.dart';
 import 'security_settings_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -1036,9 +1037,27 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     // Save CTA Button
                     PrimaryButton(
                       onPressed: _isSaving ? null : _saveProfile,
-                      text: _isSaving ? "Verifying documents with AI..." : "Save & Verify Profile",
+                      text: _isSaving ? "Verifying documents with AI..." : "Save Optional KYC & Profile",
                       icon: Icons.verified_user_rounded,
                       isLoading: _isSaving,
+                    ),
+
+                    const SizedBox(height: 12),
+
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => PrivacySettingsScreen(email: widget.email),
+                          ),
+                        ).then((_) => _loadProfile());
+                      },
+                      icon: const Icon(Icons.privacy_tip_outlined, color: Color(0xFF0F172A)),
+                      label: const Text(
+                        "Privacy Controls & Delete Optional KYC",
+                        style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
+                      ),
                     ),
 
                     const SizedBox(height: 28),

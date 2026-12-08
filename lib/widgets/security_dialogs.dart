@@ -517,3 +517,111 @@ class _ChangePasswordDialogState extends State<ChangePasswordDialog> {
   }
 }
 
+// ==================================================
+// 🔐 SESSION TOKEN RE-VERIFICATION DIALOG (For upgraded V1 sessions)
+// ==================================================
+class SessionTokenReauthDialog {
+  static Future<bool> ensureToken(BuildContext context, {required String email}) async {
+    final existing = await SecurityService.getAuthToken();
+    if (existing != null && existing.trim().isNotEmpty) {
+      return true;
+    }
+    if (!context.mounted) return false;
+    return promptLogin(context, email: email);
+  }
+
+  static Future<bool> promptLogin(BuildContext context, {required String email}) async {
+    if (!context.mounted) return false;
+    final emailCtrl = TextEditingController(text: email.trim());
+    final pwdCtrl = TextEditingController();
+    bool verifying = false;
+    String? errMsg;
+
+    final result = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDState) => AlertDialog(
+          title: const Text(
+            "Verify Account to Continue",
+            style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.bold, fontSize: 16),
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                "Please enter your account password once to issue a secure session token for encrypted declaration submission.",
+                style: TextStyle(fontSize: 12.5, color: Color(0xFF475569)),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: emailCtrl,
+                enabled: email.trim().isEmpty,
+                decoration: const InputDecoration(
+                  labelText: "Account Email",
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: pwdCtrl,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: "Password",
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+              if (errMsg != null) ...[
+                const SizedBox(height: 8),
+                Text(errMsg!, style: const TextStyle(fontSize: 12, color: Color(0xFFDC2626))),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: verifying ? null : () => Navigator.pop(ctx, false),
+              child: const Text("Cancel"),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF0B0F19),
+                foregroundColor: const Color(0xFFF5B82A),
+              ),
+              onPressed: verifying
+                  ? null
+                  : () async {
+                      final em = emailCtrl.text.trim();
+                      final pw = pwdCtrl.text.trim();
+                      if (em.isEmpty || pw.isEmpty) {
+                        setDState(() => errMsg = "Enter both email and password.");
+                        return;
+                      }
+                      setDState(() {
+                        verifying = true;
+                        errMsg = null;
+                      });
+                      final res = await ApiService.login(em, pw);
+                      if (res['status'] == 'success' && res['token'] != null) {
+                        await SecurityService.saveAuthToken(res['token'].toString());
+                        if (ctx.mounted) Navigator.pop(ctx, true);
+                      } else {
+                        setDState(() {
+                          verifying = false;
+                          errMsg = res['message']?.toString() ?? "Invalid credentials.";
+                        });
+                      }
+                    },
+              child: Text(verifying ? "Verifying..." : "Verify & Continue"),
+            ),
+          ],
+        ),
+      ),
+    );
+    emailCtrl.dispose();
+    pwdCtrl.dispose();
+    return result == true;
+  }
+}
+

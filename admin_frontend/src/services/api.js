@@ -31,8 +31,10 @@ async function request(endpoint, options = {}) {
   const baseUrl = getApiBaseUrl();
   const url = `${baseUrl}${endpoint.startsWith('/') ? '' : '/'}${endpoint}`;
   
+  const token = localStorage.getItem("truefile_admin_token");
   const headers = {
     "Accept": "application/json",
+    ...(token ? { "Authorization": `Bearer ${token}` } : {}),
     ...options.headers,
   };
 
@@ -148,6 +150,62 @@ export const ApiService = {
     if (!evidenceId) return null;
     const baseUrl = getApiBaseUrl();
     return `${baseUrl}/evidence/${evidenceId}`;
+  },
+
+  // --- V2 Directory, Legal & Audit APIs ---
+  async getOfficialPortals() {
+    return await request("/official-portals", { method: "GET" });
+  },
+
+  async upsertOfficialPortal(payload) {
+    return await request("/admin/v2/portals", {
+      method: "POST",
+      body: payload,
+    });
+  },
+
+  async deleteOfficialPortal(portalId) {
+    return await request(`/admin/v2/portals/${encodeURIComponent(portalId)}`, {
+      method: "DELETE",
+    });
+  },
+
+  async checkPortalHealth(portalId) {
+    return await request(`/official-portals/${encodeURIComponent(portalId)}/check-health`, {
+      method: "POST",
+    });
+  },
+
+  async getJurisdictionStations() {
+    return await request("/jurisdiction/stations", { method: "GET" });
+  },
+
+  async upsertJurisdictionStation(payload) {
+    return await request("/admin/v2/jurisdiction", {
+      method: "POST",
+      body: payload,
+    });
+  },
+
+  async deleteJurisdictionStation(stationCode) {
+    return await request(`/admin/v2/jurisdiction/${encodeURIComponent(stationCode)}`, {
+      method: "DELETE",
+    });
+  },
+
+  async getLegalAwareness() {
+    return await request("/legal-awareness", { method: "GET" });
+  },
+
+  async upsertLegalProvision(payload) {
+    return await request("/admin/v2/legal-awareness", {
+      method: "POST",
+      body: payload,
+    });
+  },
+
+  async getAuditLogs(limit = 100) {
+    return await request(`/admin/v2/audit-logs?limit=${limit}`, { method: "GET" });
   },
 };
 

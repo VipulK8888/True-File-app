@@ -5,6 +5,7 @@ import '../services/api_service.dart';
 import '../widgets/primary_button.dart';
 import '../widgets/glass_card.dart';
 import 'profile_screen.dart';
+import 'incident_summary_screen.dart';
 import '../utils/localization.dart';
 
 class ManualDraftScreen extends StatefulWidget {
@@ -155,29 +156,6 @@ class _ManualDraftScreenState extends State<ManualDraftScreen> with SingleTicker
   }
 
   void generateFIR() async {
-    if (!_isProfileComplete) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text("Identity verification required: Please upload Aadhaar & PAN card in your profile first."),
-          backgroundColor: const Color(0xFFD97706),
-          action: SnackBarAction(
-            label: "Verify",
-            textColor: Colors.white,
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => ProfileScreen(email: widget.email, name: widget.name),
-                ),
-              ).then((_) => _checkProfileStatus());
-            },
-          ),
-          duration: const Duration(seconds: 4),
-        ),
-      );
-      return;
-    }
-
     if (englishController.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -199,34 +177,64 @@ class _ManualDraftScreenState extends State<ManualDraftScreen> with SingleTicker
       var response = await ApiService.generateFIR(englishController.text.trim());
 
       if (!mounted) return;
-      setState(() => isGenerating = false);
-
       if (response["fir_draft"] == null) {
+        setState(() => isGenerating = false);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text("FIR generation failed. Please try again."),
+            content: Text("Complaint draft generation failed. Please try again."),
             backgroundColor: Color(0xFFEF4444),
           ),
         );
         return;
       }
 
-      Navigator.pushNamed(
+      final englishText = englishController.text.trim();
+      final origStmt = originalController.text.trim().isNotEmpty
+          ? originalController.text.trim()
+          : englishText;
+      final extractedData = Map<String, dynamic>.from(response["fir_data"] ?? {});
+
+      // Quality Check + Branch Classification runs silently in background (Req 4 & 5)
+      Map<String, dynamic>? qualityReport;
+      Map<String, dynamic>? classification;
+      try {
+        final qRes = await ApiService.checkComplaintQuality(
+          statement: englishText,
+          originalStatement: origStmt,
+          translatedText: englishText,
+          structuredData: extractedData,
+        );
+        if (qRes["quality_report"] is Map) {
+          qualityReport = Map<String, dynamic>.from(qRes["quality_report"]);
+        }
+        if (qRes["classification"] is Map) {
+          classification = Map<String, dynamic>.from(qRes["classification"]);
+        }
+      } catch (_) {}
+
+      if (!mounted) return;
+      setState(() => isGenerating = false);
+      Navigator.push(
         context,
-        "/result",
-        arguments: {
-          "firText": response["fir_draft"],
-          "firData": response["fir_data"] ?? {},
-          "description": englishController.text.trim(),
-          "email": widget.email,
-        },
+        MaterialPageRoute(
+          builder: (_) => IncidentSummaryScreen(
+            draftText: englishText,
+            originalStatement: origStmt,
+            firData: extractedData,
+            qualityReport: qualityReport,
+            classification: classification,
+            email: widget.email,
+            userName: widget.name,
+            canPopToChatbot: false,
+          ),
+        ),
       );
     } catch (e) {
       if (!mounted) return;
       setState(() => isGenerating = false);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text("Server Error: Unable to process FIR draft."),
+          content: Text("Server Error: Unable to process complaint draft."),
           backgroundColor: Color(0xFFEF4444),
         ),
       );
@@ -281,8 +289,8 @@ class _ManualDraftScreenState extends State<ManualDraftScreen> with SingleTicker
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
-                        children: const [
-                          Text(
+                        children: [
+                          const Text(
                             "Step-by-Step Manual Filing",
                             style: TextStyle(
                               fontFamily: 'Outfit',
@@ -291,11 +299,27 @@ class _ManualDraftScreenState extends State<ManualDraftScreen> with SingleTicker
                               color: Color(0xFF0F172A),
                             ),
                           ),
-                          SizedBox(height: 2),
-                          Text(
-                            "Dictate or type what occurred. AI analyzes all 15 points and structures the report under Bharatiya Nyaya Sanhita (BNS 2023) & Sec. 173 BNSS.",
+                          const SizedBox(height: 2),
+                          const Text(
+                            "Dictate or type what occurred. AI preserves your original words and prepares a structured draft under BNS/BNSS 2023 without requiring mandatory KYC.",
                             style: TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
                           ),
+                          const SizedBox(height: 6),
+                          if (!_isProfileComplete)
+                            GestureDetector(
+                              onTap: () {
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => ProfileScreen(email: widget.email, name: widget.name),
+                                  ),
+                                ).then((_) => _checkProfileStatus());
+                              },
+                              child: const Text(
+                                "Optional: Add Profile KYC anytime →",
+                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFFB45309)),
+                              ),
+                            ),
                         ],
                       ),
                     ),

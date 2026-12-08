@@ -5,30 +5,32 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
 class PDFViewerScreen extends StatefulWidget {
-
   final String pdfUrl;
   final String fileName;
+  final String? localFilePath;
 
   const PDFViewerScreen({
     super.key,
-    required this.pdfUrl,
+    this.pdfUrl = '',
     required this.fileName,
+    this.localFilePath,
   });
 
   @override
-  State<PDFViewerScreen> createState()
-  => _PDFViewerScreenState();
+  State<PDFViewerScreen> createState() => _PDFViewerScreenState();
 }
 
-class _PDFViewerScreenState
-    extends State<PDFViewerScreen> {
-
+class _PDFViewerScreenState extends State<PDFViewerScreen> {
   String? localPath;
 
   @override
   void initState() {
     super.initState();
-    downloadPDF();
+    if (widget.localFilePath != null && widget.localFilePath!.isNotEmpty) {
+      localPath = widget.localFilePath;
+    } else {
+      downloadPDF();
+    }
   }
 
   Future downloadPDF() async {

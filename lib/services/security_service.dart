@@ -25,6 +25,7 @@ class SecurityService {
   static const String _kUserNameKey = 'sec_user_name';
   static const String _kUserRoleKey = 'sec_user_role';
   static const String _kAuthMethodKey = 'sec_auth_method';
+  static const String _kAuthTokenKey = 'sec_jwt_auth_token';
   static const String _kProfileImagePrefix = 'sec_profile_img_';
 
   /// Live notifier for profile image changes across the app
@@ -70,6 +71,7 @@ class SecurityService {
     required String name,
     required String role,
     String authMethod = 'email',
+    String? authToken,
   }) async {
     final prefs = await SharedPreferences.getInstance();
     final cleanEmail = email.trim().toLowerCase();
@@ -78,6 +80,25 @@ class SecurityService {
     await prefs.setString(_kUserNameKey, name.trim());
     await prefs.setString(_kUserRoleKey, role.trim());
     await prefs.setString(_kAuthMethodKey, authMethod);
+    if (authToken != null && authToken.trim().isNotEmpty) {
+      await prefs.setString(_kAuthTokenKey, authToken.trim());
+    }
+  }
+
+  static Future<void> saveAuthToken(String token) async {
+    if (token.trim().isEmpty) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kAuthTokenKey, token.trim());
+  }
+
+  static Future<String?> getAuthToken() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_kAuthTokenKey);
+  }
+
+  static Future<void> clearAuthToken() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_kAuthTokenKey);
   }
 
   static Future<bool> isUserLoggedIn() async {
@@ -102,8 +123,9 @@ class SecurityService {
   static Future<void> clearUserSession() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_kLoggedInKey, false);
+    await prefs.remove(_kAuthTokenKey);
     // We intentionally keep _kLastEmailKey for quick biometrics if desired,
-    // but clear the active session flag.
+    // but clear the active session flag and JWT token.
   }
 
   static Future<void> setLastActiveEmail(String email) async {
@@ -120,6 +142,7 @@ class SecurityService {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_kLastEmailKey);
     await prefs.remove(_kLoggedInKey);
+    await prefs.remove(_kAuthTokenKey);
   }
 
   // ==================================================

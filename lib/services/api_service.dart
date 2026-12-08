@@ -1,14 +1,38 @@
 import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:file_picker/file_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class ApiService {
   static const String baseUrl = "https://smart-fir-backend.onrender.com";
-  
+  static const String _kAuthTokenKey = 'sec_jwt_auth_token';
+
   // Custom timeout duration to prevent infinite freezing
-  static const Duration _timeout = Duration(seconds: 20);
+  static const Duration _timeout = Duration(seconds: 25);
+
+  static Future<Map<String, String>> _authHeaders({bool jsonContent = true}) async {
+    final headers = <String, String>{};
+    if (jsonContent) {
+      headers["Content-Type"] = "application/json";
+    }
+    final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString(_kAuthTokenKey);
+    if (token != null && token.trim().isNotEmpty) {
+      headers["Authorization"] = "Bearer ${token.trim()}";
+    }
+    return headers;
+  }
+
+  static Future<void> _persistTokenIfPresent(Map<String, dynamic> decoded) async {
+    final tok = decoded["token"];
+    if (tok is String && tok.trim().isNotEmpty) {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_kAuthTokenKey, tok.trim());
+    }
+  }
 
   // Helper method to gracefully handle all HTTP calls
   static Future<Map<String, dynamic>> _handleRequest(Future<http.Response> request) async {
@@ -17,22 +41,26 @@ class ApiService {
 
       // Successfully connected to backend
       if (response.statusCode >= 200 && response.statusCode < 300) {
-        return jsonDecode(response.body);
-      } 
-      // Server returned a known error code (e.g. 400 Bad Request, 500 Internal Server Error)
+        final decoded = Map<String, dynamic>.from(jsonDecode(response.body));
+        await _persistTokenIfPresent(decoded);
+        return decoded;
+      }
+      // Server returned a known error code (e.g. 400 Bad Request, 401/403, 500)
       else {
         try {
-          // Attempt to parse the server's error message
           final errorBody = jsonDecode(response.body);
           return {
-             "status": "error", 
-             "message": errorBody["message"] ?? "Server returned error: ${response.statusCode}"
+            "status": "error",
+            "status_code": response.statusCode,
+            "message": errorBody["message"] ?? "Server returned error: ${response.statusCode}",
+            if (errorBody is Map && errorBody["re_confirmation_required"] != null)
+              "re_confirmation_required": errorBody["re_confirmation_required"],
           };
         } catch (_) {
-          // If the backend crashed and returned a non-JSON HTML page
           return {
-             "status": "error", 
-             "message": "Server error (${response.statusCode}). Please contact support."
+            "status": "error",
+            "status_code": response.statusCode,
+            "message": "Server error (${response.statusCode}). Please contact support."
           };
         }
       }
@@ -157,34 +185,51 @@ class ApiService {
   // ==============================
   // ✅ CONFIRM FIR (WITH EVIDENCE)
   // ==============================
-  static Future<Map<String, dynamic>> confirmFIR(Map<String, dynamic> firData, String description, String email, {PlatformFile? evidenceFile}) async {
+  static Future<Map<String, dynamic>> confirmFIR(
+    Map<String, dynamic> firData,
+    String description,
+    String email, {
+    PlatformFile? evidenceFile,
+    String? draftId,
+    int? draftVersion,
+    String? declarationReference,
+    Map<String, dynamic>? jurisdictionInfo,
+  }) async {
     var url = Uri.parse("$baseUrl/confirm_fir");
-    
+
     if (evidenceFile != null) {
-      // Create a multipart request to upload binary evidence
       var request = http.MultipartRequest('POST', url)
-         ..fields['description'] = description
-         ..fields['email'] = email
-         ..fields['fir_data'] = jsonEncode(firData);
-         
-      // For cross-platform (especially Web), PlatformFile contains raw bytes
+        ..fields['description'] = description
+        ..fields['email'] = email
+        ..fields['fir_data'] = jsonEncode(firData);
+      if (draftId != null) request.fields['draft_id'] = draftId;
+      if (draftVersion != null) request.fields['draft_version'] = draftVersion.toString();
+      if (declarationReference != null) request.fields['declaration_reference'] = declarationReference;
+      if (jurisdictionInfo != null) request.fields['jurisdiction_info'] = jsonEncode(jurisdictionInfo);
+
       if (evidenceFile.bytes != null) {
-         request.files.add(http.MultipartFile.fromBytes('evidence', evidenceFile.bytes!, filename: evidenceFile.name));
+        request.files.add(http.MultipartFile.fromBytes('evidence', evidenceFile.bytes!, filename: evidenceFile.name));
       } else if (evidenceFile.path != null) {
-         request.files.add(await http.MultipartFile.fromPath('evidence', evidenceFile.path!));
+        request.files.add(await http.MultipartFile.fromPath('evidence', evidenceFile.path!));
       }
-      
-      // Wrap it in _handleRequest by providing a Future<Response>
+
       return _handleRequest(() async {
         final streamedResponse = await request.send();
         return await http.Response.fromStream(streamedResponse);
       }());
     } else {
-      // Normal JSON payload
       return _handleRequest(http.post(
         url,
-        headers: {"Content-Type": "application/json"},
-        body: jsonEncode({"fir_data": firData, "description": description, "email": email}),
+        headers: await _authHeaders(),
+        body: jsonEncode({
+          "fir_data": firData,
+          "description": description,
+          "email": email,
+          if (draftId != null) "draft_id": draftId,
+          if (draftVersion != null) "draft_version": draftVersion,
+          if (declarationReference != null) "declaration_reference": declarationReference,
+          if (jurisdictionInfo != null) "jurisdiction_info": jurisdictionInfo,
+        }),
       ));
     }
   }
@@ -240,6 +285,8 @@ class ApiService {
     List<Map<String, String>> messages, {
     String? chatId,
     String? userEmail,
+    String? language,
+    bool reviseMode = false,
   }) async {
     var url = Uri.parse("$baseUrl/chat");
     final Map<String, dynamic> payload = {
@@ -250,6 +297,12 @@ class ApiService {
     }
     if (userEmail != null && userEmail.isNotEmpty) {
       payload["user_email"] = userEmail.trim().toLowerCase();
+    }
+    if (language != null && language.isNotEmpty) {
+      payload["language"] = language;
+    }
+    if (reviseMode) {
+      payload["revise_mode"] = true;
     }
     return _handleRequest(http.post(
       url,
@@ -399,5 +452,403 @@ class ApiService {
   static Future<Map<String, dynamic>> getSecuritySettings(String email) async {
     final url = Uri.parse("$baseUrl/get_security_settings/$email");
     return _handleRequest(http.get(url).timeout(_timeout));
+  }
+
+  // =====================================================================
+  // 🗺️ PHASE B: SMART JURISDICTION ASSISTANT
+  // =====================================================================
+  static Future<Map<String, dynamic>> getJurisdictionStates() async {
+    final url = Uri.parse("$baseUrl/jurisdiction/states");
+    return _handleRequest(http.get(url, headers: await _authHeaders(jsonContent: false)));
+  }
+
+  static Future<Map<String, dynamic>> getJurisdictionStations({
+    String? state,
+    String? district,
+    String? cityTown,
+    String? query,
+  }) async {
+    final params = <String, String>{};
+    if (state != null && state.isNotEmpty) params['state'] = state;
+    if (district != null && district.isNotEmpty) params['district'] = district;
+    if (cityTown != null && cityTown.isNotEmpty) params['city_town'] = cityTown;
+    if (query != null && query.isNotEmpty) params['q'] = query;
+    final uri = Uri.parse("$baseUrl/jurisdiction/stations").replace(queryParameters: params);
+    return _handleRequest(http.get(uri, headers: await _authHeaders(jsonContent: false)));
+  }
+
+  static Future<Map<String, dynamic>> checkJurisdiction({
+    required Map<String, dynamic> incidentLocation,
+    Map<String, dynamic>? currentUserLocation,
+    Map<String, dynamic>? reportingStation,
+  }) async {
+    final url = Uri.parse("$baseUrl/jurisdiction/check");
+    return _handleRequest(http.post(
+      url,
+      headers: await _authHeaders(),
+      body: jsonEncode({
+        "incident_location": incidentLocation,
+        if (currentUserLocation != null) "current_user_location": currentUserLocation,
+        if (reportingStation != null) "reporting_station": reportingStation,
+      }),
+    ));
+  }
+
+  // =====================================================================
+  // 0️⃣ PHASE C: ZERO FIR GUIDE & TRACKER
+  // =====================================================================
+  static Future<Map<String, dynamic>> getZeroFirGuide() async {
+    final url = Uri.parse("$baseUrl/zero-fir/guide");
+    return _handleRequest(http.get(url, headers: await _authHeaders(jsonContent: false)));
+  }
+
+  static Future<Map<String, dynamic>> getZeroFirRecords() async {
+    final url = Uri.parse("$baseUrl/zero-fir/records");
+    return _handleRequest(http.get(url, headers: await _authHeaders(jsonContent: false)));
+  }
+
+  static Future<Map<String, dynamic>> createZeroFirRecord(Map<String, dynamic> payload) async {
+    final url = Uri.parse("$baseUrl/zero-fir/records");
+    return _handleRequest(http.post(
+      url,
+      headers: await _authHeaders(),
+      body: jsonEncode(payload),
+    ));
+  }
+
+  static Future<Map<String, dynamic>> updateZeroFirRecord(String recordId, Map<String, dynamic> payload) async {
+    final url = Uri.parse("$baseUrl/zero-fir/records/$recordId");
+    return _handleRequest(http.put(
+      url,
+      headers: await _authHeaders(),
+      body: jsonEncode(payload),
+    ));
+  }
+
+  static Future<Map<String, dynamic>> deleteZeroFirRecord(String recordId) async {
+    final url = Uri.parse("$baseUrl/zero-fir/records/$recordId");
+    return _handleRequest(http.delete(url, headers: await _authHeaders(jsonContent: false)));
+  }
+
+  // =====================================================================
+  // 🧪 PHASE D: COMPLAINT QUALITY CHECKER & DRAFT VERSIONING
+  // =====================================================================
+  static Future<Map<String, dynamic>> checkComplaintQuality({
+    required String statement,
+    String? originalStatement,
+    String? translatedText,
+    Map<String, dynamic>? structuredData,
+  }) async {
+    final url = Uri.parse("$baseUrl/complaint/quality-check");
+    return _handleRequest(http.post(
+      url,
+      headers: await _authHeaders(),
+      body: jsonEncode({
+        "statement": statement,
+        if (originalStatement != null) "original_statement": originalStatement,
+        if (translatedText != null) "translated_text": translatedText,
+        if (structuredData != null) "structured_data": structuredData,
+      }),
+    ));
+  }
+
+  static Future<Map<String, dynamic>> saveDraftVersion({
+    String? draftId,
+    required String content,
+    Map<String, dynamic>? structuredData,
+    String? originalStatement,
+    Map<String, dynamic>? qualityReport,
+    bool userApproved = false,
+    String changeSummary = '',
+  }) async {
+    final url = Uri.parse("$baseUrl/complaint/draft-version");
+    return _handleRequest(http.post(
+      url,
+      headers: await _authHeaders(),
+      body: jsonEncode({
+        if (draftId != null && draftId.isNotEmpty) "draft_id": draftId,
+        "content": content,
+        if (structuredData != null) "structured_data": structuredData,
+        if (originalStatement != null) "original_statement": originalStatement,
+        if (qualityReport != null) "quality_report": qualityReport,
+        "user_approved": userApproved,
+        if (changeSummary.isNotEmpty) "change_summary": changeSummary,
+      }),
+    ));
+  }
+
+  static Future<Map<String, dynamic>> getDraftVersions(String draftId) async {
+    final url = Uri.parse("$baseUrl/complaint/draft-versions/$draftId");
+    return _handleRequest(http.get(url, headers: await _authHeaders(jsonContent: false)));
+  }
+
+  // =====================================================================
+  // ✍️ PHASE E: CITIZEN ATTESTATION SYSTEM (CAS)
+  // =====================================================================
+  static Future<Map<String, dynamic>> uploadAttestationRecording({
+    required String filePath,
+    required String declarationType, // 'audio' | 'video'
+    required bool consentGiven,
+  }) async {
+    final url = Uri.parse("$baseUrl/attestation/upload");
+    try {
+      final request = http.MultipartRequest('POST', url);
+      final headers = await _authHeaders(jsonContent: false);
+      request.headers.addAll(headers);
+      request.fields['declaration_type'] = declarationType;
+      request.fields['consent_given'] = consentGiven ? 'true' : 'false';
+      request.files.add(await http.MultipartFile.fromPath('recording', filePath));
+
+      final streamed = await request.send().timeout(const Duration(seconds: 45));
+      final response = await http.Response.fromStream(streamed);
+      final decoded = Map<String, dynamic>.from(jsonDecode(response.body));
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return decoded;
+      }
+      return {
+        "status": "error",
+        "status_code": response.statusCode,
+        "message": decoded["message"] ?? "Upload failed (${response.statusCode})",
+      };
+    } catch (e) {
+      return {"status": "error", "message": "Recording upload error: $e"};
+    }
+  }
+
+  static Future<Map<String, dynamic>> createAttestation({
+    required String draftId,
+    required int draftVersion,
+    required String draftContent,
+    Map<String, dynamic>? structuredData,
+    required String incidentSummary,
+    required String declarationType, // 'text' | 'audio' | 'video'
+    String? declarationStatement,
+    String? recordingReference,
+    required bool consentGiven,
+  }) async {
+    final url = Uri.parse("$baseUrl/attestation/create");
+    return _handleRequest(http.post(
+      url,
+      headers: await _authHeaders(),
+      body: jsonEncode({
+        "draft_id": draftId,
+        "draft_version": draftVersion,
+        "draft_content": draftContent,
+        if (structuredData != null) "structured_data": structuredData,
+        "incident_summary": incidentSummary,
+        "declaration_type": declarationType,
+        if (declarationStatement != null) "declaration_statement": declarationStatement,
+        if (recordingReference != null && recordingReference.isNotEmpty) "recording_reference": recordingReference,
+        "consent_given": consentGiven,
+      }),
+    ));
+  }
+
+  static Future<Map<String, dynamic>> getAttestationByDraft(String draftId) async {
+    final url = Uri.parse("$baseUrl/attestation/by-draft/$draftId");
+    return _handleRequest(http.get(url, headers: await _authHeaders(jsonContent: false)));
+  }
+
+  static Future<Map<String, dynamic>> deleteAttestation(String reference) async {
+    final url = Uri.parse("$baseUrl/attestation/$reference");
+    return _handleRequest(http.delete(url, headers: await _authHeaders(jsonContent: false)));
+  }
+
+  static Future<Uint8List?> getAttestationRecordingBytes(String reference) async {
+    try {
+      final url = Uri.parse("$baseUrl/attestation/$reference/recording");
+      final res = await http.get(url, headers: await _authHeaders(jsonContent: false)).timeout(const Duration(seconds: 30));
+      if (res.statusCode == 200) return res.bodyBytes;
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // =====================================================================
+  // 🌐 PHASE F: OFFICIAL POLICE PORTAL FINDER
+  // =====================================================================
+  static Future<Map<String, dynamic>> getOfficialPortals({
+    String? state,
+    String? category,
+    String? service,
+    String? query,
+  }) async {
+    final params = <String, String>{};
+    if (state != null && state.isNotEmpty) params['state'] = state;
+    if (category != null && category.isNotEmpty) params['category'] = category;
+    if (service != null && service.isNotEmpty) params['service'] = service;
+    if (query != null && query.isNotEmpty) params['q'] = query;
+    final uri = Uri.parse("$baseUrl/official-portals").replace(queryParameters: params);
+    return _handleRequest(http.get(uri, headers: await _authHeaders(jsonContent: false)));
+  }
+
+  static Future<Map<String, dynamic>> checkPortalHealth(String portalId) async {
+    final url = Uri.parse("$baseUrl/official-portals/$portalId/check-health");
+    return _handleRequest(http.post(url, headers: await _authHeaders()));
+  }
+
+  // =====================================================================
+  // ⚖️ PHASE G: LEGAL AWARENESS ENGINE
+  // =====================================================================
+  static Future<Map<String, dynamic>> getLegalAwareness({String? act, String? topic, String? query}) async {
+    final params = <String, String>{};
+    if (act != null && act.isNotEmpty) params['act'] = act;
+    if (topic != null && topic.isNotEmpty) params['topic'] = topic;
+    if (query != null && query.isNotEmpty) params['q'] = query;
+    final uri = Uri.parse("$baseUrl/legal-awareness").replace(queryParameters: params);
+    return _handleRequest(http.get(uri, headers: await _authHeaders(jsonContent: false)));
+  }
+
+  static Future<Map<String, dynamic>> askLegalAwareness(String question) async {
+    final url = Uri.parse("$baseUrl/legal-awareness/ask");
+    return _handleRequest(http.post(
+      url,
+      headers: await _authHeaders(),
+      body: jsonEncode({"question": question}),
+    ));
+  }
+
+  // =====================================================================
+  // 📤 PHASE H: COMPLAINT EXPORT SYSTEM
+  // =====================================================================
+  static Future<Map<String, dynamic>> exportComplaintPortalFormat({
+    required Map<String, dynamic> firData,
+    required String description,
+    String? draftId,
+    String? declarationReference,
+    String? email,
+  }) async {
+    final url = Uri.parse("$baseUrl/complaint/export");
+    return _handleRequest(http.post(
+      url,
+      headers: await _authHeaders(),
+      body: jsonEncode({
+        "format": "portal_ready",
+        "fir_data": firData,
+        "description": description,
+        "include_declaration": true,
+        if (draftId != null) "draft_id": draftId,
+        if (declarationReference != null) "declaration_reference": declarationReference,
+        if (email != null) "email": email,
+      }),
+    ));
+  }
+
+  static Future<Map<String, dynamic>> exportComplaintText({
+    required Map<String, dynamic> firData,
+    required String description,
+    String language = 'en',
+    String variant = 'detailed',
+    bool includeDeclaration = true,
+    bool includeEvidenceIndex = true,
+    String? draftId,
+    String? declarationReference,
+    String? intendedReportingStation,
+    String? recommendedStation,
+    List<dynamic>? evidenceIndex,
+    String? email,
+  }) async {
+    final url = Uri.parse("$baseUrl/complaint/export");
+    return _handleRequest(http.post(
+      url,
+      headers: await _authHeaders(),
+      body: jsonEncode({
+        "format": "text",
+        "language": language,
+        "variant": variant,
+        "include_declaration": includeDeclaration,
+        "include_evidence_index": includeEvidenceIndex,
+        "fir_data": firData,
+        "description": description,
+        if (draftId != null) "draft_id": draftId,
+        if (declarationReference != null) "declaration_reference": declarationReference,
+        if (intendedReportingStation != null) "intended_reporting_station": intendedReportingStation,
+        if (recommendedStation != null) "recommended_station": recommendedStation,
+        if (evidenceIndex != null) "evidence_index": evidenceIndex,
+        if (email != null) "email": email,
+      }),
+    ));
+  }
+
+  static Future<Uint8List?> exportComplaintPdfBytes({
+    required Map<String, dynamic> firData,
+    required String description,
+    String language = 'en',
+    String variant = 'detailed',
+    bool includeDeclaration = true,
+    bool includeEvidenceIndex = true,
+    String? draftId,
+    String? declarationReference,
+    String? intendedReportingStation,
+    String? recommendedStation,
+    List<dynamic>? evidenceIndex,
+    String? email,
+  }) async {
+    try {
+      final url = Uri.parse("$baseUrl/complaint/export");
+      final res = await http.post(
+        url,
+        headers: await _authHeaders(),
+        body: jsonEncode({
+          "format": "pdf",
+          "language": language,
+          "variant": variant,
+          "include_declaration": includeDeclaration,
+          "include_evidence_index": includeEvidenceIndex,
+          "fir_data": firData,
+          "description": description,
+          if (draftId != null) "draft_id": draftId,
+          if (declarationReference != null) "declaration_reference": declarationReference,
+          if (intendedReportingStation != null) "intended_reporting_station": intendedReportingStation,
+          if (recommendedStation != null) "recommended_station": recommendedStation,
+          if (evidenceIndex != null) "evidence_index": evidenceIndex,
+          if (email != null) "email": email,
+        }),
+      ).timeout(const Duration(seconds: 35));
+      if (res.statusCode == 200 && res.bodyBytes.isNotEmpty) {
+        return res.bodyBytes;
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // =====================================================================
+  // 🛡️ PHASE I: PRIVACY, CONSENT & ERASURE
+  // =====================================================================
+  static Future<Map<String, dynamic>> getPrivacyPolicy() async {
+    final url = Uri.parse("$baseUrl/privacy/policy");
+    return _handleRequest(http.get(url, headers: await _authHeaders(jsonContent: false)));
+  }
+
+  static Future<Map<String, dynamic>> getPrivacyConsent() async {
+    final url = Uri.parse("$baseUrl/privacy/consent");
+    return _handleRequest(http.get(url, headers: await _authHeaders(jsonContent: false)));
+  }
+
+  static Future<Map<String, dynamic>> updatePrivacyConsent(Map<String, dynamic> consent) async {
+    final url = Uri.parse("$baseUrl/privacy/consent");
+    return _handleRequest(http.post(
+      url,
+      headers: await _authHeaders(),
+      body: jsonEncode(consent),
+    ));
+  }
+
+  static Future<Map<String, dynamic>> getMyAuditLogs({int limit = 50}) async {
+    final url = Uri.parse("$baseUrl/privacy/audit-logs?limit=$limit");
+    return _handleRequest(http.get(url, headers: await _authHeaders(jsonContent: false)));
+  }
+
+  static Future<Map<String, dynamic>> deleteOptionalKyc() async {
+    final url = Uri.parse("$baseUrl/privacy/kyc");
+    return _handleRequest(http.delete(url, headers: await _authHeaders(jsonContent: false)));
+  }
+
+  static Future<Map<String, dynamic>> deleteMyAccountAndData() async {
+    final url = Uri.parse("$baseUrl/privacy/account");
+    return _handleRequest(http.delete(url, headers: await _authHeaders(jsonContent: false)));
   }
 }

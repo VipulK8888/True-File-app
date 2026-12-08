@@ -67,7 +67,7 @@ export const FirDetailModal = ({ fir, onClose, onUpdateStatus }) => {
                 </span>
               </div>
               <p className="text-[11px] text-[#94A3B8] font-medium mt-0.5">
-                Integrated Form IF-1 · Sec 173 B.N.S.S. · Filed on {fir.date}
+                Citizen-Prepared Complaint Draft · B.N.S.S. Sec 173 Reference · Submitted {fir.date}
               </p>
             </div>
           </div>
@@ -91,6 +91,14 @@ export const FirDetailModal = ({ fir, onClose, onUpdateStatus }) => {
 
         {/* Scrollable Content */}
         <div className="p-6 overflow-y-auto space-y-5 text-xs text-[#0F172A]">
+          <div className="p-3 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-[#991B1B] font-semibold flex items-center justify-between gap-2">
+            <span>CITIZEN-PREPARED COMPLAINT DRAFT – Not an officially registered FIR until formally recorded by Police Officer.</span>
+            {fir.declaration_reference && (
+              <span className="font-mono text-[11px] bg-white px-2 py-0.5 rounded border border-[#FECACA] shrink-0">
+                CAS Ref: {fir.declaration_reference} (Media Private)
+              </span>
+            )}
+          </div>
           {/* Police Action Panel */}
           <div className="p-4 rounded-[18px] bg-[#F8FAFC] border border-[#E2E8F0] space-y-3">
             <div className="flex items-center justify-between">

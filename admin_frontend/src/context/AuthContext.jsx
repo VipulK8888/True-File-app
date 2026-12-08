@@ -52,6 +52,9 @@ export const AuthProvider = ({ children }) => {
         };
         setUser(adminData);
         localStorage.setItem("truefile_admin_user", JSON.stringify(adminData));
+        if (res.token) {
+          localStorage.setItem("truefile_admin_token", res.token);
+        }
         return { success: true };
       } else {
         throw new Error(res.message || "Invalid credentials");
@@ -64,6 +67,7 @@ export const AuthProvider = ({ children }) => {
   const logout = () => {
     setUser(null);
     localStorage.removeItem("truefile_admin_user");
+    localStorage.removeItem("truefile_admin_token");
   };
 
   return (

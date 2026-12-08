@@ -9,6 +9,7 @@ import { FirTable } from '../components/FirTable';
 import { FirDetailModal } from '../components/FirDetailModal';
 import { CitizensList } from '../components/CitizensList';
 import { SettingsModal } from '../components/SettingsModal';
+import { V2DirectoryManager } from '../components/V2DirectoryManager';
 import { 
   FileText, 
   Clock, 
@@ -168,7 +169,7 @@ export const DashboardPage = () => {
                     </span>
                   </h2>
                   <p className="text-xs text-[#64748B] mt-0.5 font-medium">
-                    Integrated Digital First Information Reports under B.N.S.S. Sec 173
+                    Citizen-Prepared Complaint Drafts & Jurisdictional Triage (B.N.S.S. Sec 173 Reference)
                   </p>
                 </div>
 
@@ -186,9 +187,9 @@ export const DashboardPage = () => {
               {/* Stat Boxes Grid — Matching Flutter _buildStatBox */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <StatCard
-                  title="Total Reports Registered"
+                  title="Citizen Drafts Submitted"
                   value={stats.total}
-                  subtitle="Central Police Records"
+                  subtitle="Citizen Drafts Awaiting Police Action"
                   icon={FileText}
                   color="obsidian"
                   onClick={() => setActiveTab('firs')}
@@ -308,9 +309,9 @@ export const DashboardPage = () => {
           {activeTab === 'firs' && (
             <div className="space-y-4 animate-fade-in">
               <div>
-                <h2 className="text-2xl font-extrabold text-[#0F172A] font-outfit">Central FIR Registry</h2>
+                <h2 className="text-2xl font-extrabold text-[#0F172A] font-outfit">Citizen Complaint Drafts Registry</h2>
                 <p className="text-xs text-[#64748B]">
-                  Search, filter, inspect, and export all digital First Information Reports
+                  Search, filter, inspect, and endorse citizen-prepared complaint drafts before official police registration
                 </p>
               </div>
               <FirTable
@@ -351,9 +352,9 @@ export const DashboardPage = () => {
           {activeTab === 'approved' && (
             <div className="space-y-4 animate-fade-in">
               <div>
-                <h2 className="text-2xl font-extrabold text-[#0F172A] font-outfit">Approved & Enacted FIRs</h2>
+                <h2 className="text-2xl font-extrabold text-[#0F172A] font-outfit">Endorsed Citizen Drafts</h2>
                 <p className="text-xs text-[#64748B]">
-                  Official complaints validated under Section 173 B.N.S.S. and sent for active investigation
+                  Citizen drafts endorsed under Section 173 B.N.S.S. for police action
                 </p>
               </div>
               <FirTable
@@ -417,6 +418,11 @@ export const DashboardPage = () => {
                 />
               </div>
             </div>
+          )}
+
+          {/* V2 ADMIN TABS: PORTALS, JURISDICTION, LEGAL, AUDIT LOGS */}
+          {(activeTab === 'portals' || activeTab === 'jurisdiction' || activeTab === 'legal' || activeTab === 'audit') && (
+            <V2DirectoryManager mode={activeTab} onToast={showToast} />
           )}
         </main>
       </div>

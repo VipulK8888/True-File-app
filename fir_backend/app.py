@@ -27,26 +27,30 @@ from deep_translator import GoogleTranslator
 import spacy
 import subprocess
 from groq import Groq
+from werkzeug.utils import secure_filename
+
+from v2 import register_v2_modules
+from v2.exports import MANDATORY_DRAFT_DISCLAIMER, generate_citizen_draft_pdf
+from v2.quality_checker import (
+    ADAPTIVE_INTERVIEW_PROMPT,
+    build_blocked_fir_reply,
+    classify_complaint_and_recommend_portal,
+)
+from v2.security import (
+    ALLOWED_MEDIA_EXTENSIONS,
+    MAX_MEDIA_UPLOAD_BYTES,
+    create_access_token,
+    hash_password,
+    is_hashed_password,
+    log_audit,
+    rate_limit,
+    sanitize_text,
+    validate_upload_file,
+    verify_password,
+)
 
 # Google Generative AI has been removed entirely; Groq will handle the chatbot.
-
-SYSTEM_PROMPT = """You are the official TrueFile AI Police Assistant helping Indian citizens draft a First Information Report (FIR) under Section 173 of the Bharatiya Nagarik Suraksha Sanhita (B.N.S.S., 2023) and Bharatiya Nyaya Sanhita (BNS, 2023).
-
-LANGUAGE RULES:
-- DEFAULT LANGUAGE: ENGLISH ONLY. You must always start the consultation and communicate in clear, formal, and polite ENGLISH.
-- DO NOT CHANGE LANGUAGE ON YOUR OWN. You must never switch to Hindi or any other language unless the user explicitly requests you to speak or reply in Hindi or another language (e.g. "talk in Hindi", "हिंदी में बात करो", "reply in Hindi", or explicitly initiates conversation in Hindi asking to converse in Hindi).
-- Only when the user explicitly requests Hindi or another language should you switch to that requested language for subsequent responses, maintaining a professional and supportive police tone.
-
-BRIEF INVESTIGATION POLICY (MAXIMUM 1-2 COMPREHENSIVE QUESTIONS):
-- STRICT: DO NOT ask repetitive, piecemeal questions across many back-and-forth turns! Gather the facts efficiently in ONE or TWO comprehensive questions.
-- Question 1 (The Complete Brief): In a single structured question, ask the complainant for:
-  1. Incident date, time, and exact location or nearby landmark.
-  2. What happened, description/identity of suspects (appearance, vehicle, weapons), and whether any property was stolen or injuries sustained.
-  3. Complainant's full name and contact phone number.
-- Question 2 (Follow-up / Completion): When the user provides the incident facts, if only one minor detail is missing, ask for it briefly in one question. If sufficient facts are already provided, DO NOT ask more questions! Immediately conclude by outputting:
-  '[FIR_COMPLETE]' followed by a comprehensive, detailed, chronological First Information Report narrative (in English, or in the user's requested language if they asked for another language).
-- The FIR narrative after '[FIR_COMPLETE]' must be a complete formal narrative covering complainant details, incident chronology, location, suspect particulars, stolen property & estimated values, injuries, and a formal request for registration and legal action under BNS 2023 and Section 173 BNSS.
-"""
+SYSTEM_PROMPT = ADAPTIVE_INTERVIEW_PROMPT
 
 # Load SpaCy model, download if missing
 try:
@@ -89,13 +93,14 @@ def add_cors_headers(response):
 MONGO_URI = os.environ.get("MONGO_URI", "mongodb://localhost:27017/")
 
 try:
-    client = MongoClient(MONGO_URI)
+    client = MongoClient(MONGO_URI, serverSelectionTimeoutMS=5000)
     db = client["fir_database"]
     users_col = db["users"]
     firs_col = db["confirmed_firs"]
     ai_chats_col = db["ai_chats"]
     fs = gridfs.GridFS(db)
     print("Successfully connected to MongoDB and GridFS.")
+    register_v2_modules(app, db, fs)
 except Exception as e:
     print(f"Failed to connect to MongoDB: {e}")
 
@@ -229,110 +234,9 @@ def add_watermark(canvas, document):
 def generate_pdf(fir_data, fir_id):
     os.makedirs("pdfs", exist_ok=True)
     file_name = os.path.join("pdfs", f"{fir_id}.pdf")
-    
-    doc = SimpleDocTemplate(file_name, pagesize=A4, rightMargin=40, leftMargin=40, topMargin=50, bottomMargin=40)
-    elements = []
-    
-    styles = getSampleStyleSheet()
-    
-    # Custom Styles matching the form
-    title_style = ParagraphStyle(name='Title', parent=styles['Normal'], alignment=1, fontName='Helvetica-Bold', fontSize=12, spaceAfter=5)
-    sub_title = ParagraphStyle(name='SubTitle', parent=styles['Normal'], alignment=1, fontSize=11, spaceAfter=20)
-    
-    body = ParagraphStyle(name='Body', parent=styles['Normal'], fontSize=10, leading=15, spaceAfter=8)
-    body_indent = ParagraphStyle(name='BodyIndent', parent=styles['Normal'], fontSize=10, leading=15, leftIndent=20, spaceAfter=8)
-    body_indent2 = ParagraphStyle(name='BodyIndent2', parent=styles['Normal'], fontSize=10, leading=15, leftIndent=40, spaceAfter=8)
-    
-    # Header
-    elements.append(Paragraph("<b>FORM – IF1 - (Integrated Form)</b>", title_style))
-    elements.append(Paragraph("<b>FIRST INFORMATION REPORT</b>", title_style))
-    elements.append(Paragraph("(Under Section 173 B.N.S.S., 2023 / Formerly Section 154 Cr.P.C)", sub_title))
-    
-    # Extract data safely with fallbacks
-    date_val = fir_data.get('date', datetime.now().strftime('%d %B %Y'))
-    acts = fir_data.get('acts_and_sections', 'Not Specified')
-    occ_date = fir_data.get('occurrence_day_date_time', 'Unknown')
-    place_dist = fir_data.get('place_of_occurrence_direction_distance', 'Unknown')
-    place_addr = fir_data.get('place_of_occurrence_address', 'Unknown')
-    
-    c_name = fir_data.get('complainant_name', 'Unknown')
-    c_father = fir_data.get('complainant_father_husband_name', 'Unknown')
-    c_dob = fir_data.get('complainant_dob_year', 'Unknown')
-    c_nat = fir_data.get('complainant_nationality', 'Indian')
-    c_pass = fir_data.get('complainant_passport', 'Not Specified')
-    c_occ = fir_data.get('complainant_occupation', 'Not Specified')
-    c_addr = fir_data.get('complainant_address', 'Unknown')
-    
-    suspect = fir_data.get('suspect_details', 'Unknown')
-    delay = fir_data.get('reasons_for_delay', 'None stated')
-    stolen = fir_data.get('stolen_properties', 'None')
-    stolen_val = fir_data.get('total_value_stolen', 'N/A')
-    inquest = fir_data.get('inquest_report_ud_case', 'None')
-    contents = fir_data.get('fir_contents', 'No description provided.')
-
-    # Form Lines
-    elements.append(Paragraph(f"1. Dist: <b>Central</b> &nbsp;&nbsp;&nbsp;&nbsp; P.S: <b>Cyber Crime Cell</b> &nbsp;&nbsp;&nbsp;&nbsp; Year: <b>{datetime.now().year}</b> &nbsp;&nbsp;&nbsp;&nbsp; F.I.R. No: <b>{fir_id}</b> &nbsp;&nbsp;&nbsp;&nbsp; Date: <b>{date_val}</b>", body))
-    elements.append(Paragraph(f"2. Acts & Sections (BNS 2023): <b>{acts}</b>", body))
-    elements.append(Paragraph(f"3. (a) Occurrence of Offence: <b>{occ_date}</b>", body))
-    elements.append(Paragraph(f"&nbsp;&nbsp;&nbsp;(b) Information received at P.S. Date: <b>{date_val}</b>", body))
-    elements.append(Paragraph(f"&nbsp;&nbsp;&nbsp;(c) General Diary Reference: Entry No. ________ Time: ________", body))
-    elements.append(Paragraph(f"4. Type of information: <b>Written / Portal UI</b>", body))
-    
-    elements.append(Paragraph(f"5. Place of occurrence:", body))
-    elements.append(Paragraph(f"(a) Direction and Distance from P.S: <b>{place_dist}</b>", body_indent))
-    elements.append(Paragraph(f"(b) Address: <b>{place_addr}</b>", body_indent))
-    elements.append(Paragraph(f"(c) In case outside limit of this Police Station, then Name of P.S: _______", body_indent))
-    
-    elements.append(Paragraph(f"6. Complainant / information:", body))
-    elements.append(Paragraph(f"(a) Name: <b>{c_name}</b>", body_indent))
-    elements.append(Paragraph(f"(b) Father's / Husband's Name: <b>{c_father}</b>", body_indent))
-    elements.append(Paragraph(f"(c) Date / Year of Birth: <b>{c_dob}</b> &nbsp;&nbsp;&nbsp; (d) Nationality: <b>{c_nat}</b>", body_indent))
-    elements.append(Paragraph(f"(e) Passport No: <b>{c_pass}</b> &nbsp;&nbsp;&nbsp; Date of Issue: _______ Place of Issue: _______", body_indent))
-    elements.append(Paragraph(f"(f) Occupation: <b>{c_occ}</b>", body_indent))
-    elements.append(Paragraph(f"(g) Address: <b>{c_addr}</b>", body_indent))
-
-    elements.append(Paragraph(f"7. Details of known / suspected / unknown accused with full particulars:", body))
-    elements.append(Paragraph(f"<b>{suspect}</b>", body_indent))
-    
-    elements.append(Paragraph(f"8. Reasons for delay in reporting by the complainant / Informant:", body))
-    elements.append(Paragraph(f"<b>{delay}</b>", body_indent))
-
-    elements.append(Paragraph(f"9. Particulars of properties stolen / involved:", body))
-    elements.append(Paragraph(f"<b>{stolen}</b>", body_indent))
-    
-    elements.append(Paragraph(f"10. Total value of the properties stolen / involved: <b>{stolen_val}</b>", body))
-    elements.append(Paragraph(f"11. Inquest Report / U.D. Case No., if any: <b>{inquest}</b>", body))
-    
-    elements.append(Paragraph(f"12. F.I.R. Contents (Attach separate sheets, if required):", body))
-    
-    # Highly formal narrative box
-    narrative_style = ParagraphStyle(name='Narrative', parent=styles['Normal'], fontSize=10, leading=16, leftIndent=5, rightIndent=5, spaceBefore=5, spaceAfter=15, justify=True)
-    elements.append(Paragraph(contents.replace('\n', '<br/>'), narrative_style))
-
-    # Footer
-    elements.append(Paragraph(f"13. Action taken: Since the above report reveals commission of offence (s) u/s as mentioned at Item No. 2., registered the case under Section 173 B.N.S.S., 2023 and took up the investigation / directed ____________ Rank ____________ to take up the investigation.", body))
-    elements.append(Paragraph(f"F.I.R. read over to the complainant / Informant, admitted to be correctly recorded and a copy given to the complainant / Informant free of cost.", body))
-    
-    elements.append(Spacer(1, 40))
-    
-    # Signature Layout using Table for left/right alignment
-    sig_data = [
-        [
-            Paragraph("<b>Signature / Thumb-impression<br/>of the complainant / informant</b>", body), 
-            Paragraph("<b>Signature of the Officer-in-charge, Police Station</b><br/>Name: __________________________<br/>Rank: ________________ No: ________", body)
-        ]
-    ]
-    sig_table = Table(sig_data, colWidths=[250, 260])
-    sig_table.setStyle(TableStyle([
-        ('VALIGN', (0,0), (-1,-1), 'BOTTOM'),
-        ('ALIGN', (1,0), (1,0), 'RIGHT')
-    ]))
-    elements.append(sig_table)
-    
-    elements.append(Spacer(1, 20))
-    elements.append(Paragraph(f"15. Date & time of despatch to the court: <b>{date_val}</b>", body))
-    
-    doc.build(elements, onFirstPage=add_watermark, onLaterPages=add_watermark)
+    payload = dict(fir_data or {})
+    payload.setdefault("draft_id", fir_id)
+    generate_citizen_draft_pdf(payload, file_name, language="en", variant="detailed", include_declaration=True, include_evidence_index=True)
     return file_name
 
 
@@ -340,30 +244,44 @@ def generate_pdf(fir_data, fir_id):
 # 👤 REGISTER USER
 # ==================================================
 @app.route('/register_user', methods=['POST'])
+@rate_limit(15, 60, "register_user")
 def register_user():
     try:
         data = request.get_json()
         if not data or not all(k in data for k in ("name", "email", "password")):
              return jsonify({"status": "error", "message": "Missing name, email, or password"}), 400
 
-        if users_col.find_one({"email": data["email"]}):
+        clean_email = sanitize_text(data["email"], 160).lower()
+        clean_name = sanitize_text(data["name"], 120)
+        raw_password = str(data["password"])
+        if len(raw_password) < 4:
+            return jsonify({"status": "error", "message": "Password must be at least 4 characters long"}), 400
+
+        if users_col.find_one({"email": {"$in": [clean_email, data["email"].strip()]}}):
             return jsonify({
                 "status": "error", # Changed from 'failed' to matched frontend logic
                 "message": "User already exists"
             })
 
         user = {
-            "name": data["name"],
-            "email": data["email"],
-            "password": data["password"],
-            "role": "user" # Matches flutter logic
+            "name": clean_name,
+            "email": clean_email,
+            "password": hash_password(raw_password),
+            "role": "user", # Matches flutter logic
+            "created_at": datetime.now().isoformat(),
         }
 
         users_col.insert_one(user)
+        token = create_access_token(clean_email, "user", db)
+        log_audit(db, clean_email, "register_user", "users", clean_email)
 
         return jsonify({
             "status": "success",
-            "message": "Registered successfully"
+            "message": "Registered successfully",
+            "token": token,
+            "email": clean_email,
+            "name": clean_name,
+            "role": "user",
         })
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)}), 500
@@ -372,31 +290,42 @@ def register_user():
 # 🔐 LOGIN
 # ==================================================
 @app.route('/login', methods=['POST'])
+@rate_limit(20, 60, "login")
 def login():
     try:
         data = request.get_json()
         if not data or not all(k in data for k in ("email", "password")):
              return jsonify({"status": "error", "message": "Missing email or password"}), 400
 
-        email = data.get("email")
-        password = data.get("password")
+        raw_email = str(data.get("email", "")).strip()
+        clean_email = raw_email.lower()
+        password = str(data.get("password", ""))
 
-        user = users_col.find_one({
-            "email": email,
-            "password": password
-        })
+        user = users_col.find_one({"email": clean_email}) or users_col.find_one({"email": raw_email})
 
-        if user:
+        if user and verify_password(password, user.get("password", "")):
+            # Upgrade legacy plaintext password transparently on valid sign-in
+            if not is_hashed_password(user.get("password", "")):
+                users_col.update_one(
+                    {"_id": user["_id"]},
+                    {"$set": {"password": hash_password(password), "email": user["email"].strip().lower()}},
+                )
+            resolved_email = user["email"].strip().lower()
+            resolved_role = user.get("role", "user")
+            token = create_access_token(resolved_email, resolved_role, db)
+            log_audit(db, resolved_email, "login_success", "users", resolved_email, {"role": resolved_role})
             return jsonify({
                 "status": "success",
                 "name": user["name"],
-                "email": user["email"],
-                "role": user.get("role", "user"),
+                "email": resolved_email,
+                "role": resolved_role,
+                "token": token,
                 "security_setup_done": bool(user.get("security_setup_done")),
                 "security_settings": user.get("security_settings", {}),
                 "profile_image": user.get("profile_image", "")
             })
         else:
+            log_audit(db, clean_email or "unknown", "login_failed", "users", clean_email or "unknown")
             return jsonify({
                 "status": "error", # Changed from 'failed'
                 "message": "Invalid credentials"
@@ -408,6 +337,7 @@ def login():
 # 🔑 UPDATE / CHANGE PASSWORD (FOR EXISTING USERS)
 # ==================================================
 @app.route('/update_password', methods=['POST'])
+@rate_limit(10, 60, "update_password")
 def update_password():
     try:
         data = request.get_json()
@@ -415,17 +345,18 @@ def update_password():
             return jsonify({"status": "error", "message": "Missing email, old password, or new password"}), 400
 
         email = data.get("email", "").strip().lower()
-        old_password = data.get("old_password")
-        new_password = data.get("new_password")
+        old_password = str(data.get("old_password", ""))
+        new_password = str(data.get("new_password", ""))
 
         if not new_password or len(new_password) < 4:
             return jsonify({"status": "error", "message": "New password must be at least 4 characters long"}), 400
 
-        user = users_col.find_one({"email": email, "password": old_password})
-        if not user:
+        user = users_col.find_one({"email": email})
+        if not user or not verify_password(old_password, user.get("password", "")):
             return jsonify({"status": "error", "message": "Incorrect current password"}), 401
 
-        users_col.update_one({"email": email}, {"$set": {"password": new_password}})
+        users_col.update_one({"email": email}, {"$set": {"password": hash_password(new_password)}})
+        log_audit(db, email, "update_password", "users", email)
 
         return jsonify({
             "status": "success",
@@ -438,6 +369,7 @@ def update_password():
 # 🌐 GOOGLE AUTHENTICATION
 # ==================================================
 @app.route('/google_auth', methods=['POST'])
+@rate_limit(20, 60, "google_auth")
 def google_auth():
     try:
         data = request.get_json()
@@ -445,21 +377,25 @@ def google_auth():
             return jsonify({"status": "error", "message": "Missing email"}), 400
 
         email = data.get("email", "").strip().lower()
-        name = data.get("name", "").strip() or email.split("@")[0].capitalize()
-        google_id = data.get("google_id", "")
-        photo_url = data.get("photo_url", "")
+        name = sanitize_text(data.get("name", ""), 120) or email.split("@")[0].capitalize()
+        google_id = sanitize_text(data.get("google_id", ""), 160)
+        photo_url = sanitize_text(data.get("photo_url", ""), 500)
 
         existing_user = users_col.find_one({"email": email})
 
         if existing_user:
             has_password = bool(existing_user.get("password") and len(str(existing_user.get("password", "")).strip()) >= 4)
+            role = existing_user.get("role", "user")
+            token = create_access_token(existing_user["email"], role, db)
+            log_audit(db, existing_user["email"], "google_auth_login", "users", existing_user["email"])
             return jsonify({
                 "status": "success",
                 "is_new_user": False,
                 "has_password": has_password,
                 "name": existing_user.get("name", name),
                 "email": existing_user["email"],
-                "role": existing_user.get("role", "user"),
+                "role": role,
+                "token": token,
                 "auth_provider": existing_user.get("auth_provider", "google"),
                 "security_setup_done": bool(existing_user.get("security_setup_done")),
                 "security_settings": existing_user.get("security_settings", {}),
@@ -479,6 +415,8 @@ def google_auth():
                 "created_at": datetime.now().isoformat()
             }
             users_col.insert_one(new_user)
+            token = create_access_token(email, "user", db)
+            log_audit(db, email, "google_auth_register", "users", email)
 
             return jsonify({
                 "status": "success",
@@ -487,6 +425,7 @@ def google_auth():
                 "name": name,
                 "email": email,
                 "role": "user",
+                "token": token,
                 "auth_provider": "google",
                 "security_setup_done": False,
                 "security_settings": {},
@@ -500,6 +439,7 @@ def google_auth():
 # ==================================================
 @app.route('/set_google_password', methods=['POST'])
 @cross_origin()
+@rate_limit(10, 60, "set_google_password")
 def set_google_password():
     try:
         data = request.get_json()
@@ -516,10 +456,16 @@ def set_google_password():
         if not existing_user:
             return jsonify({"status": "error", "message": "User not found"}), 404
 
-        users_col.update_one({"email": email}, {"$set": {"password": password}})
+        users_col.update_one({"email": email}, {"$set": {"password": hash_password(password)}})
+        role = existing_user.get("role", "user")
+        token = create_access_token(email, role, db)
+        log_audit(db, email, "set_google_password", "users", email)
 
         return jsonify({
             "status": "success",
+            "token": token,
+            "email": email,
+            "role": role,
             "message": "Password set successfully"
         })
     except Exception as e:
@@ -604,11 +550,13 @@ def upload_profile_image():
 # 👮 CREATE ADMIN (RUN ONCE)
 # ==================================================
 @app.route('/create_admin')
+@rate_limit(5, 60, "create_admin")
 def create_admin():
+    admin_pw = os.environ.get("DEFAULT_ADMIN_PASSWORD", "admin")
     admin = {
         "name": "Admin",
-        "email": "admin@police.com", # Changed to match typical testing emails
-        "password": "admin", # Simple password for testing
+        "email": "admin@police.com",
+        "password": hash_password(admin_pw),
         "role": "admin"
     }
 
@@ -761,10 +709,11 @@ Return exactly this JSON schema:
         fir_form_data["date"] = date_today
 
         # Create a nice plaintext digest for the Flutter app preview screen
-        fir_text_preview = f"""**Form - IF1 (Integrated Form) Preview**
-*Under Section 173 B.N.S.S., 2023 (Formerly Section 154 Cr.P.C)*
+        fir_text_preview = f"""{MANDATORY_DRAFT_DISCLAIMER}
+**Citizen Complaint Draft Preview**
+*Prepared for consideration under Section 173 B.N.S.S., 2023 (BNS 2023)*
 
-**Acts & Sections (BNS 2023):** {fir_form_data.get('acts_and_sections')}
+**Suggested Acts & Sections (BNS 2023):** {fir_form_data.get('acts_and_sections')}
 **Occurrence:** {fir_form_data.get('occurrence_day_date_time')}
 **Place:** {fir_form_data.get('place_of_occurrence_address')}
 
@@ -773,7 +722,7 @@ Return exactly this JSON schema:
 **Stolen Properties:** {fir_form_data.get('stolen_properties')} (Est. Value: {fir_form_data.get('total_value_stolen')})
 **Reasons for Delay:** {fir_form_data.get('reasons_for_delay')}
 
-**F.I.R. Contents:**
+**Complaint Statement:**
 {fir_form_data.get('fir_contents')}
 """
 
@@ -781,7 +730,8 @@ Return exactly this JSON schema:
             "status": "success",
             "fir_draft": fir_text_preview.strip(),
             "fir_data": fir_form_data,
-            "translated_text": english_text
+            "translated_text": english_text,
+            "disclaimer": MANDATORY_DRAFT_DISCLAIMER,
         })
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)}), 500
@@ -790,6 +740,7 @@ Return exactly this JSON schema:
 # ✅ CONFIRM FIR
 # ==================================================
 @app.route('/confirm_fir', methods=['POST'])
+@rate_limit(20, 60, "confirm_fir")
 def confirm_fir():
     try:
         # Support both JSON (original) and Form Data (with file)
@@ -798,24 +749,40 @@ def confirm_fir():
             description = data.get("description")
             email = data.get("email", "guest")
             fir_data_payload = data.get("fir_data", {})
+            declaration_reference = sanitize_text(data.get("declaration_reference", ""), 80)
+            draft_id = sanitize_text(data.get("draft_id", ""), 80)
+            draft_version = data.get("draft_version")
+            jurisdiction_info = data.get("jurisdiction_info")
         else:
             description = request.form.get("description")
             email = request.form.get("email", "guest")
             fir_data_payload_str = request.form.get("fir_data", "{}")
             import json
             fir_data_payload = json.loads(fir_data_payload_str)
+            declaration_reference = sanitize_text(request.form.get("declaration_reference", ""), 80)
+            draft_id = sanitize_text(request.form.get("draft_id", ""), 80)
+            draft_version = request.form.get("draft_version")
+            j_str = request.form.get("jurisdiction_info", "")
+            jurisdiction_info = json.loads(j_str) if j_str else None
             
         if not description:
              return jsonify({"status": "error", "message": "Missing description"}), 400
 
-        # Optional Evidence Processing
+        # Optional Evidence Processing with file validation
         evidence_id = None
+        evidence_filename = None
         if 'evidence' in request.files:
             file = request.files['evidence']
             if file and file.filename != '':
-                # Save binary to GridFS
-                evidence_id = fs.put(file, filename=file.filename, content_type=file.content_type)
-                evidence_id = str(evidence_id)
+                clean_name, file_bytes, err = validate_upload_file(
+                    file,
+                    allowed_extensions=ALLOWED_MEDIA_EXTENSIONS,
+                    max_bytes=MAX_MEDIA_UPLOAD_BYTES,
+                )
+                if err:
+                    return jsonify({"status": "error", "message": f"Invalid evidence file: {err}"}), 400
+                evidence_id = str(fs.put(file_bytes, filename=clean_name, content_type=file.content_type))
+                evidence_filename = clean_name
 
         fir_id = generate_fir_id()
 
@@ -823,34 +790,43 @@ def confirm_fir():
 
         fir_record = fir_data_payload.copy()
         
-        # Override with mathematically verified User Profile data if available
-        user = users_col.find_one({"email": email})
+        # Override with verified User Profile data ONLY if available (optional KYC in V2)
+        clean_email = str(email).strip().lower()
+        user = users_col.find_one({"email": clean_email}) or users_col.find_one({"email": email})
         if user:
-            print(f"Injecting verified profile data for {email}")
             if user.get("dob"):
                 fir_record["complainant_dob_year"] = user.get("dob")
-            if user.get("name"):
+            if user.get("name") and not fir_record.get("complainant_name"):
                 fir_record["complainant_name"] = user.get("name")
         
-        # Merge system fields
+        # Merge system fields cleanly preserving backward compatibility
         fir_record.update({
             "fir_id": fir_id,
-            "email": email,
+            "email": clean_email,
             "description": description,
             "evidence_id": evidence_id,
+            "evidence_filename": evidence_filename,
             "date": date_today,
             "status": "Pending",
-            "crime_type": detect_crime_type(description)
+            "crime_type": detect_crime_type(description),
+            "document_classification": "citizen_prepared_draft",
+            "is_officially_registered_fir": False,
+            "declaration_reference": declaration_reference or None,
+            "draft_id": draft_id or fir_id,
+            "draft_version": draft_version,
+            "jurisdiction_info": jurisdiction_info,
         })
 
         firs_col.insert_one(fir_record)
 
         pdf_file = generate_pdf(fir_record, fir_id)
+        log_audit(db, clean_email, "confirm_citizen_draft", "confirmed_firs", fir_id, {"has_evidence": bool(evidence_id), "declaration_reference": declaration_reference})
 
         return jsonify({
             "status": "success",
             "fir_id": fir_id,
-            "pdf_file": pdf_file
+            "pdf_file": pdf_file,
+            "disclaimer": MANDATORY_DRAFT_DISCLAIMER,
         })
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)}), 500
@@ -1417,23 +1393,27 @@ def serve_evidence(evidence_id):
 @cross_origin()
 def serve_pdf(filename):
     try:
+        safe_name = secure_filename(filename)
+        if not safe_name or not safe_name.lower().endswith(".pdf"):
+            return jsonify({"status": "error", "message": "Invalid PDF filename"}), 400
+
         # Check if the file exists locally first
-        if os.path.exists(os.path.join("pdfs", filename)):
-            return send_from_directory('pdfs', filename, as_attachment=True)
+        if os.path.exists(os.path.join("pdfs", safe_name)):
+            return send_from_directory('pdfs', safe_name, as_attachment=True)
             
         # If it doesn't exist (due to server restart), regenerate it from MongoDB
-        fir_id = filename.replace(".pdf", "")
+        fir_id = safe_name.replace(".pdf", "")
         fir = firs_col.find_one({"fir_id": fir_id})
         
         if not fir:
-            return jsonify({"status": "error", "message": "FIR not found"}), 404
+            return jsonify({"status": "error", "message": "FIR draft not found"}), 404
             
         # Regenerate the PDF physically
         generate_pdf(fir, fir_id)
         
         # Serve the newly generated file
-        if os.path.exists(os.path.join("pdfs", filename)):
-            return send_from_directory('pdfs', filename, as_attachment=True)
+        if os.path.exists(os.path.join("pdfs", safe_name)):
+            return send_from_directory('pdfs', safe_name, as_attachment=True)
         else:
             return jsonify({"status": "error", "message": "Failed to generate PDF on the fly"}), 500
             
@@ -1512,33 +1492,189 @@ def rename_chat_session(chat_id):
     except Exception as e:
         return jsonify({"status": "error", "message": f"Failed to rename session: {str(e)}"}), 500
 
+def _detect_explicit_language_request(text: str):
+    """Detect ONLY explicit user instructions to switch the AI assistant's language."""
+    low = (text or "").strip().lower()
+    if not low:
+        return None
+    if re.search(r"\b(switch to|talk in|speak in|reply in|use|change to|write in|translate to|baat karo|boliye|bola)\b.*\bhindi\b|\bhindi\s+(mein|me|m|please|pls)\b|हिंदी\s*में", low):
+        return "Hindi"
+    if re.search(r"\b(switch to|talk in|speak in|reply in|use|change to|write in|translate to|bola)\b.*\bmarathi\b|\bmarathi\s+(madhe|mein|me|please|pls)\b|मराठी\s*(मध्ये|मधे)", low):
+        return "Marathi"
+    if re.search(r"\b(switch to|back to|talk in|speak in|reply in|use|change to|write in)\b.*\benglish\b|\benglish\s+(please|pls|mein|me)\b", low):
+        return "English"
+    return None
+
+
+def _persist_chat_turn(user_email, chat_id, existing_doc, active_title, active_language, messages, reply_text):
+    """Persist chat turn to MongoDB ai_chats collection and return (chat_id, title)."""
+    active_chat_id = chat_id
+    resolved_title = active_title
+    if not user_email:
+        return active_chat_id, resolved_title
+
+    now = datetime.utcnow()
+    if not existing_doc:
+        active_chat_id = str(uuid.uuid4())
+        if not resolved_title:
+            first_user_text = ""
+            for m in messages:
+                if m.get("role") == "user" and m.get("text"):
+                    first_user_text = m.get("text", "").strip()
+                    break
+            if first_user_text:
+                clean_t = re.sub(r'\[.*?\]', '', first_user_text).strip()
+                resolved_title = clean_t[:36].strip() + ("..." if len(clean_t) > 36 else "")
+            else:
+                resolved_title = "FIR Consultation"
+
+        formatted_msgs = [
+            {
+                "role": m.get("role", "user"),
+                "text": m.get("text", ""),
+                "timestamp": m.get("timestamp") or now.isoformat(),
+            }
+            for m in messages
+        ]
+        formatted_msgs.append({
+            "role": "model",
+            "text": reply_text,
+            "timestamp": now.isoformat(),
+        })
+        ai_chats_col.insert_one({
+            "chat_id": active_chat_id,
+            "user_email": user_email,
+            "title": resolved_title,
+            "active_language": active_language,
+            "messages": formatted_msgs,
+            "created_at": now,
+            "updated_at": now,
+        })
+    else:
+        resolved_title = existing_doc.get("title") or resolved_title or "FIR Consultation"
+        last_user_msg = messages[-1] if messages else {"role": "user", "text": ""}
+        new_msgs = [
+            {
+                "role": "user",
+                "text": last_user_msg.get("text", ""),
+                "timestamp": last_user_msg.get("timestamp") or now.isoformat(),
+            },
+            {
+                "role": "model",
+                "text": reply_text,
+                "timestamp": now.isoformat(),
+            },
+        ]
+        ai_chats_col.update_one(
+            {"chat_id": active_chat_id},
+            {
+                "$push": {"messages": {"$each": new_msgs}},
+                "$set": {"updated_at": now, "active_language": active_language},
+            },
+        )
+    return active_chat_id, resolved_title
+
+
 @app.route('/chat', methods=['POST'])
 def chat():
     try:
         data = request.get_json()
         if not data or "messages" not in data:
             return jsonify({"status": "error", "message": "Missing messages array"}), 400
-            
-        GROQ_API_KEY = os.environ.get("GROQ_API_KEY")
-        if not GROQ_API_KEY:
-             return jsonify({"status": "error", "message": "Backend is missing GROQ_API_KEY environment variable. Chatbot is offline."}), 500
              
         messages = data["messages"]
         user_email = (data.get("user_email") or "").strip().lower()
         chat_id = data.get("chat_id")
         custom_title = data.get("title")
+        revise_mode = bool(data.get("revise_mode", False))
+        max_questions = 8
+
+        existing_doc = ai_chats_col.find_one({"chat_id": chat_id}) if (user_email and chat_id) else None
+
+        # Strict language lock: default English; switch ONLY if explicitly requested
+        active_language = (data.get("language") or (existing_doc or {}).get("active_language") or "English").strip()
+        if active_language not in ("English", "Hindi", "Marathi"):
+            active_language = "English"
+        for m in messages:
+            if m.get("role") == "user":
+                explicit_lang = _detect_explicit_language_request(m.get("text", ""))
+                if explicit_lang:
+                    active_language = explicit_lang
+        if messages and messages[-1].get("role") == "user":
+            latest_explicit = _detect_explicit_language_request(messages[-1].get("text", ""))
+            if latest_explicit:
+                active_language = latest_explicit
+
+        # Count follow-up questions already asked after the initial greeting
+        followups_asked = sum(1 for m in messages[1:] if m.get("role") != "user")
+        force_complete = (not revise_mode) and (followups_asked >= max_questions)
+
+        # Hard pre-check: refuse silly, trivial (e.g., stolen pen), or non-FIR requests immediately
+        user_texts_joined = "\n".join(
+            m.get("text", "").strip()
+            for m in messages
+            if m.get("role") == "user" and m.get("text", "").strip()
+        )
+        pre_cls = (
+            classify_complaint_and_recommend_portal(
+                user_texts_joined,
+                db=db,
+                allow_short_chat_fragment=True,
+            )
+            if user_texts_joined
+            else None
+        )
+        if pre_cls and not pre_cls.get("allow_fir_draft", True):
+            blocked_reply = build_blocked_fir_reply(pre_cls, active_language=active_language)
+            active_chat_id, active_title = _persist_chat_turn(
+                user_email, chat_id, existing_doc, custom_title, active_language, messages, blocked_reply
+            )
+            return jsonify({
+                "status": "success",
+                "reply": blocked_reply,
+                "fir_blocked": True,
+                "classification": pre_cls,
+                "chat_id": active_chat_id,
+                "title": active_title,
+                "active_language": active_language,
+                "questions_asked": followups_asked,
+                "max_questions": max_questions,
+            })
+
+        GROQ_API_KEY = os.environ.get("GROQ_API_KEY")
+        if not GROQ_API_KEY:
+            return jsonify({"status": "error", "message": "Backend is missing GROQ_API_KEY environment variable. Chatbot is offline."}), 500
         
         # Using high performance Groq models with robust fallbacks
         chat_model_names = ["llama-3.3-70b-versatile", "llama-3.1-8b-instant", "openai/gpt-oss-20b", "qwen/qwen3.6-27b"]
         
         groq_messages = []
-        # Inject system prompt into history
+        # Inject adaptive system prompt into history
         groq_messages.append({"role": "system", "content": SYSTEM_PROMPT})
-        groq_messages.append({"role": "assistant", "content": "Hello, I am your TrueFile Police Assistant. I will assist you in preparing a First Information Report (FIR) under Section 173 BNSS and BNS 2023. Please provide the brief details of the incident including the date, time, location, what happened, and your name/contact number."})
+        groq_messages.append({"role": "assistant", "content": "Hello! I am your TrueFile AI Assistant. Tell me what happened and why you want to file an FIR/complaint. I will ask at most 8 quick questions in English (and only switch language if you tell me to)."})
         
         for msg in messages:
             role = "user" if msg["role"] == "user" else "assistant"
             groq_messages.append({"role": role, "content": msg["text"]})
+
+        # Post-history system guard to prevent unwanted mid-chat language flips & block silly/unnecessary FIRs
+        if force_complete:
+            turn_instruction = (
+                f"MANDATORY FINALIZATION (8/8 MAX QUESTIONS REACHED): Do NOT ask another question. "
+                f"First verify this is a real serious reportable offence: if it is trivial/silly (like stolen pen/pencil/snacks/prank) or unnecessary non-FIR (consumer refund, pure civil/rent dispute, accidental loss), start with '[FIR_BLOCKED]' and refuse FIR drafting with legal consequences. "
+                f"Otherwise output '[FIR_COMPLETE]' at the very start, followed cleanly in English by the structured complaint narrative summarizing all stated facts, why the citizen is reporting, dates/times/locations/suspects/evidence provided (preserving 'unknown' or 'approximate' details). "
+                f"Reply in {active_language} if non-complete commentary is needed."
+            )
+        else:
+            turn_instruction = (
+                f"STRICT TURN CONTROL: Active locked language is {active_language} ONLY. "
+                f"NEVER switch languages on your own (even if user types regional place names or words) unless the user explicitly tells you to change language. "
+                f"Question budget used: {followups_asked} of {max_questions} MAX (8 is an upper limit, NOT mandatory!). "
+                f"If this request is silly, trivial (e.g., pen/pencil/stationery/tiffin/snack stolen or minor prank under Sec. 3(5) BNS) or unnecessary non-FIR (consumer defect/refund, pure civil/rent/parking/noise dispute, accidental loss without theft, test/joke), DO NOT allow filing an FIR and DO NOT ask follow-up questions: immediately start your reply with '[FIR_BLOCKED]', refuse FIR drafting, state the consequences (Sec. 3(5)/217/248 BNS, Sec. 174 BNSS), and suggest the appropriate non-FIR path. "
+                f"If a genuine reportable criminal incident is already clear (even in 2, 3, 4, 5, 6, or 7 questions—covering what happened, why filing, when, and where), immediately output '[FIR_COMPLETE]' followed by the complaint narrative! "
+                f"Only if essential facts of a genuine offence are still missing, ask 1 concise question (at most 2 closely paired)."
+            )
+        groq_messages.append({"role": "system", "content": turn_instruction})
             
         reply_text = None
         last_error = ""
@@ -1552,7 +1688,7 @@ def chat():
                     completion = client.chat.completions.create(
                         model=chat_model_name,
                         messages=groq_messages,
-                        temperature=0.7,
+                        temperature=0.4 if force_complete else 0.6,
                         max_completion_tokens=1024,
                         top_p=1,
                         stream=False,
@@ -1572,78 +1708,37 @@ def chat():
             last_error = str(e)
         
         if reply_text is not None:
-            active_chat_id = chat_id
-            active_title = custom_title
-            
-            if user_email:
-                now = datetime.utcnow()
-                existing_doc = ai_chats_col.find_one({"chat_id": active_chat_id}) if active_chat_id else None
-                
-                if not existing_doc:
-                    active_chat_id = str(uuid.uuid4())
-                    if not active_title:
-                        first_user_text = ""
-                        for m in messages:
-                            if m.get("role") == "user" and m.get("text"):
-                                first_user_text = m.get("text", "").strip()
-                                break
-                        if first_user_text:
-                            clean_t = re.sub(r'\[.*?\]', '', first_user_text).strip()
-                            active_title = clean_t[:36].strip() + ("..." if len(clean_t) > 36 else "")
-                        else:
-                            active_title = "FIR Consultation"
-                            
-                    formatted_msgs = []
-                    for m in messages:
-                        formatted_msgs.append({
-                            "role": m.get("role", "user"),
-                            "text": m.get("text", ""),
-                            "timestamp": m.get("timestamp") or now.isoformat()
-                        })
-                    formatted_msgs.append({
-                        "role": "model",
-                        "text": reply_text,
-                        "timestamp": now.isoformat()
-                    })
-                    
-                    ai_chats_col.insert_one({
-                        "chat_id": active_chat_id,
-                        "user_email": user_email,
-                        "title": active_title,
-                        "messages": formatted_msgs,
-                        "created_at": now,
-                        "updated_at": now
-                    })
-                else:
-                    active_title = existing_doc.get("title") or active_title or "FIR Consultation"
-                    last_user_msg = messages[-1] if messages else {"role": "user", "text": ""}
-                    
-                    new_msgs = [
-                        {
-                            "role": "user",
-                            "text": last_user_msg.get("text", ""),
-                            "timestamp": last_user_msg.get("timestamp") or now.isoformat()
-                        },
-                        {
-                            "role": "model",
-                            "text": reply_text,
-                            "timestamp": now.isoformat()
-                        }
-                    ]
-                    ai_chats_col.update_one(
-                        {"chat_id": active_chat_id},
-                        {
-                            "$push": {"messages": {"$each": new_msgs}},
-                            "$set": {"updated_at": now}
-                        }
-                    )
+            stripped_reply = reply_text.strip()
+            is_blocked_now = stripped_reply.startswith("[FIR_BLOCKED]")
+            blocked_cls = pre_cls
 
-            return jsonify({
+            if (not is_blocked_now) and (force_complete or stripped_reply.startswith("[FIR_COMPLETE]")):
+                if pre_cls and not pre_cls.get("allow_fir_draft", True):
+                    is_blocked_now = True
+                    reply_text = build_blocked_fir_reply(pre_cls, active_language=active_language)
+                elif force_complete and not stripped_reply.startswith("[FIR_COMPLETE]"):
+                    reply_text = f"[FIR_COMPLETE] {user_texts_joined}"
+
+            is_complete_now = (not is_blocked_now) and reply_text.strip().startswith("[FIR_COMPLETE]")
+            questions_asked_now = min(max_questions, followups_asked + (0 if (is_complete_now or is_blocked_now) else 1))
+
+            active_chat_id, active_title = _persist_chat_turn(
+                user_email, chat_id, existing_doc, custom_title, active_language, messages, reply_text
+            )
+
+            resp_payload = {
                 "status": "success",
                 "reply": reply_text,
+                "fir_blocked": is_blocked_now,
                 "chat_id": active_chat_id,
-                "title": active_title
-            })
+                "title": active_title,
+                "active_language": active_language,
+                "questions_asked": questions_asked_now,
+                "max_questions": max_questions,
+            }
+            if is_blocked_now and blocked_cls:
+                resp_payload["classification"] = blocked_cls
+            return jsonify(resp_payload)
         else:
             if "429" in last_error or "rate limit" in last_error.lower() or "limit" in last_error.lower():
                 return jsonify({
@@ -1667,10 +1762,46 @@ def home():
 @app.route('/version')
 def version():
     return jsonify({
-        "version": "3.0",
-        "gemini_model": "gemini-2.0-flash",
+        "version": "2.0-v2",
+        "llm_provider": "groq",
+        "v2_modules": True,
         "job_store": "mongodb",
         "status": "ok"
+    })
+
+@app.route('/api-docs')
+def api_docs():
+    return jsonify({
+        "service": "TrueFile V2 API",
+        "version": "2.0",
+        "v2_endpoints": [
+            {"method": "POST", "path": "/jurisdiction/check", "auth": False},
+            {"method": "GET", "path": "/jurisdiction/stations", "auth": False},
+            {"method": "GET", "path": "/jurisdiction/states", "auth": False},
+            {"method": "GET", "path": "/zero-fir/guide", "auth": False},
+            {"method": "GET/POST", "path": "/zero-fir/records", "auth": "Bearer JWT"},
+            {"method": "PUT/DELETE", "path": "/zero-fir/records/<record_id>", "auth": "Bearer JWT"},
+            {"method": "POST", "path": "/complaint/quality-check", "auth": False},
+            {"method": "POST", "path": "/complaint/draft-version", "auth": "Bearer JWT"},
+            {"method": "GET", "path": "/complaint/draft-versions/<draft_id>", "auth": "Bearer JWT"},
+            {"method": "POST", "path": "/attestation/upload", "auth": "Bearer JWT (Fernet Encrypted)"},
+            {"method": "POST", "path": "/attestation/create", "auth": "Bearer JWT"},
+            {"method": "GET/DELETE", "path": "/attestation/<reference>", "auth": "Owner Bearer JWT Only"},
+            {"method": "GET", "path": "/official-portals", "auth": False},
+            {"method": "GET", "path": "/official-portals/<state>", "auth": False},
+            {"method": "POST", "path": "/official-portals/<portal_id>/check-health", "auth": "Optional Bearer JWT"},
+            {"method": "GET", "path": "/legal-awareness", "auth": False},
+            {"method": "GET", "path": "/legal-awareness/<provision>", "auth": False},
+            {"method": "POST", "path": "/legal-awareness/ask", "auth": False},
+            {"method": "POST", "path": "/complaint/export", "auth": "Optional Bearer JWT"},
+            {"method": "GET", "path": "/privacy/policy", "auth": False},
+            {"method": "GET/POST", "path": "/privacy/consent", "auth": "Bearer JWT"},
+            {"method": "GET", "path": "/privacy/audit-logs", "auth": "Bearer JWT"},
+            {"method": "DELETE", "path": "/privacy/kyc", "auth": "Bearer JWT"},
+            {"method": "DELETE", "path": "/privacy/account", "auth": "Bearer JWT"},
+            {"method": "POST/PUT/DELETE", "path": "/admin/v2/portals|jurisdiction|legal-awareness", "auth": "Admin Bearer JWT"},
+            {"method": "GET", "path": "/admin/v2/audit-logs", "auth": "Admin Bearer JWT"},
+        ],
     })
 
 # ==================================================

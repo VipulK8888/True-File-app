@@ -1,16 +1,28 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_tts/flutter_tts.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
+import 'package:url_launcher/url_launcher.dart';
 import '../services/api_service.dart';
-import 'result_screen.dart';
+import '../utils/complaint_guard.dart';
+import '../widgets/security_dialogs.dart';
+import 'pdf_viewer_screen.dart';
 
 class ChatbotScreen extends StatefulWidget {
   final String email;
   final String userName;
+  final String? initialDraftToRevise;
 
-  const ChatbotScreen({super.key, required this.email, required this.userName});
+  const ChatbotScreen({
+    super.key,
+    required this.email,
+    required this.userName,
+    this.initialDraftToRevise,
+  });
 
   @override
   State<ChatbotScreen> createState() => _ChatbotScreenState();
@@ -25,7 +37,35 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
   // Active Chat State
   String? _currentChatId;
   String _currentTitle = "New Consultation";
+  String _activeLanguage = "English";
+  int _questionsAsked = 0;
+  static const int _maxQuestions = 8;
+  bool _reviseMode = false;
   final List<Map<String, String>> _messages = [];
+
+  // Unified In-Chat Workflow State ('chatting' | 'review_summary' | 'confirm_declaration' | 'confirmed_ready')
+  String _workflowStage = 'chatting';
+  Map<String, dynamic> _extractedFirData = {};
+  Map<String, dynamic>? _qualityReport;
+  Map<String, dynamic>? _classification;
+  String _generatedNarrative = '';
+  String _originalUserStatements = '';
+  int _draftVersion = 1;
+  String? _declarationReference;
+  String? _documentHash;
+  String? _savedFirId;
+  bool _savingDraft = false;
+  bool _exportingPdf = false;
+
+  // Autofilled Containers (populated cleanly once user confirms summary / self-declares)
+  final TextEditingController _summaryContainerCtrl = TextEditingController();
+  final TextEditingController _fullComplaintContainerCtrl = TextEditingController();
+
+  // In-Chat Checkbox Self-Declaration State
+  static const String _selfDeclarationScript =
+      "I confirm the FIR/complaint I am filing is true, and I know the legal consequences.";
+  bool _declConsent = false;
+  bool _declSubmitting = false;
   final TextEditingController _controller = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   bool _isLoading = false;
@@ -45,12 +85,10 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
 
   late AnimationController _pulseController;
 
-  static const String _initialEnglishGreeting = 
-      "Hello! I am your TrueFile AI Police Assistant.\n\n"
-      "Please provide the complete brief of your complaint in one message:\n"
-      "1. Date, time, and exact location or nearby landmark.\n"
-      "2. What happened, suspect details (appearance, vehicle, weapons), and whether any property was stolen or injuries sustained.\n"
-      "3. Complainant's full name and contact phone number.";
+  static const String _initialEnglishGreeting =
+      "Hello! I am your TrueFile AI Assistant.\n\n"
+      "Tell me what happened and why you want to file an FIR or complaint. "
+      "I will ask only the essential follow-up questions (up to 8 maximum, finishing earlier once everything is clear) and handle summary review, self-declaration, and portal filing right here in this chat.";
 
   @override
   void initState() {
@@ -65,11 +103,21 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
     // Initialize TTS settings without speaking automatically
     _initTts();
 
-    // 1. Immediately restore any local temporary chat so nothing is lost
-    _loadTemporaryChat().then((_) {
-      // 2. Fetch server sessions & auto-resume if appropriate
-      _loadSessions(autoResumeLatest: _messages.length <= 1);
-    });
+    if (widget.initialDraftToRevise != null && widget.initialDraftToRevise!.trim().isNotEmpty) {
+      _reviseMode = true;
+      _messages.addAll([
+        {"role": "model", "text": _initialEnglishGreeting},
+        {"role": "user", "text": "Here is my current complaint draft:\n${widget.initialDraftToRevise!.trim()}"},
+        {"role": "model", "text": "I have loaded your draft. What changes or corrections would you like to make?"},
+      ]);
+      _loadSessions(autoResumeLatest: false);
+    } else {
+      // 1. Immediately restore any local temporary chat so nothing is lost
+      _loadTemporaryChat().then((_) {
+        // 2. Fetch server sessions & auto-resume if appropriate
+        _loadSessions(autoResumeLatest: _messages.length <= 1);
+      });
+    }
   }
 
   Future<void> _initTts() async {
@@ -198,10 +246,30 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
     } catch (_) {}
   }
 
+  void _resetInChatWorkflowState() {
+    _workflowStage = 'chatting';
+    _extractedFirData = {};
+    _qualityReport = null;
+    _classification = null;
+    _generatedNarrative = '';
+    _originalUserStatements = '';
+    _draftVersion = 1;
+    _declarationReference = null;
+    _documentHash = null;
+    _savedFirId = null;
+    _summaryContainerCtrl.clear();
+    _fullComplaintContainerCtrl.clear();
+    _declConsent = false;
+  }
+
   void _initNewChat({bool initialGreeting = true}) {
     setState(() {
       _currentChatId = null;
       _currentTitle = "New Consultation";
+      _activeLanguage = "English";
+      _questionsAsked = 0;
+      _reviseMode = false;
+      _resetInChatWorkflowState();
       _messages.clear();
       if (initialGreeting) {
         _messages.add({
@@ -255,6 +323,7 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
       _isLoadingSessionMessages = true;
       _currentChatId = chatId;
       _currentTitle = title;
+      _resetInChatWorkflowState();
       _messages.clear();
     });
 
@@ -268,13 +337,21 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
         for (final m in rawMsgs) {
           loadedMsgs.add({
             "role": m["role"]?.toString() ?? "user",
-            "text": m["text"]?.toString() ?? "",
+            "text": (m["text"]?.toString() ?? "")
+                .replaceFirst("[FIR_BLOCKED]", "")
+                .replaceFirst("[FIR_COMPLETE]", "")
+                .trim(),
           });
         }
 
         if (mounted) {
+          final loadedFollowups = loadedMsgs.length > 1
+              ? loadedMsgs.skip(1).where((m) => m["role"] != "user").length
+              : 0;
           setState(() {
             _messages.addAll(loadedMsgs);
+            _activeLanguage = session["active_language"]?.toString() ?? "English";
+            _questionsAsked = loadedFollowups.clamp(0, _maxQuestions);
             _isLoadingSessionMessages = false;
           });
           _saveTemporaryChat();
@@ -427,11 +504,19 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
       bool available = await _speech.initialize(
         onStatus: (val) {
           if (val == 'done' || val == 'notListening') {
-            setState(() => _isListening = false);
+            if (mounted) setState(() => _isListening = false);
           }
         },
       );
       if (available) {
+        _speech.statusListener = (val) {
+          if (val == 'done' || val == 'notListening') {
+            if (mounted) setState(() => _isListening = false);
+          }
+        };
+        _speech.errorListener = (_) {
+          if (mounted) setState(() => _isListening = false);
+        };
         _stopSpeaking();
         setState(() => _isListening = true);
         _speech.listen(
@@ -453,6 +538,8 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
     _controller.dispose();
     _scrollController.dispose();
     _searchHistoryController.dispose();
+    _summaryContainerCtrl.dispose();
+    _fullComplaintContainerCtrl.dispose();
     super.dispose();
   }
 
@@ -473,6 +560,22 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
     String text = _controller.text.trim();
     if (text.isEmpty) return;
 
+    // Detect explicit Hindi/Marathi/English switch locally as well
+    final lowTxt = text.toLowerCase();
+    if (RegExp(r'\b(switch to|talk in|speak in|reply in)\b.*\bhindi\b').hasMatch(lowTxt)) {
+      _activeLanguage = 'Hindi';
+    } else if (RegExp(r'\b(switch to|talk in|speak in|reply in)\b.*\bmarathi\b').hasMatch(lowTxt)) {
+      _activeLanguage = 'Marathi';
+    } else if (RegExp(r'\b(switch to|back to|talk in|speak in|reply in)\b.*\benglish\b').hasMatch(lowTxt)) {
+      _activeLanguage = 'English';
+    }
+
+    // If user starts a genuine serious query after a previous block, reset back into active chatting
+    if (_workflowStage == 'blocked_unnecessary' && ComplaintGuard.hasSeriousOffenceContext(text)) {
+      _workflowStage = 'chatting';
+      _classification = null;
+    }
+
     setState(() {
       _messages.add({"role": "user", "text": text});
       _isLoading = true;
@@ -481,23 +584,60 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
     _saveTemporaryChat();
     _scrollToBottom();
 
+    // Pre-check client guard for instant blocking of silly/trivial or non-FIR requests (e.g., stolen pen)
+    final localBlock = ComplaintGuard.evaluateForBlockedFir(
+      text,
+      activeLanguage: _activeLanguage,
+    );
+    if (localBlock != null) {
+      await _stopSpeaking();
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _messages.add({
+          "role": "model",
+          "text": localBlock["reply"]?.toString() ?? "FIR drafting is not allowed for this request.",
+        });
+        _classification = Map<String, dynamic>.from(localBlock["classification"] as Map);
+        _generatedNarrative = '';
+        _summaryContainerCtrl.clear();
+        _fullComplaintContainerCtrl.clear();
+        _declarationReference = null;
+        _documentHash = null;
+        _workflowStage = 'blocked_unnecessary';
+      });
+      _saveTemporaryChat();
+      _scrollToBottom();
+      return;
+    }
+
     try {
       final response = await ApiService.chatWithBot(
         _messages,
         chatId: _currentChatId,
         userEmail: widget.email,
+        language: _activeLanguage,
+        reviseMode: _reviseMode,
       );
 
       if (response["status"] == "success" && response["reply"] != null) {
         String replyText = response["reply"];
         final newChatId = response["chat_id"]?.toString();
         final newTitle = response["title"]?.toString();
+        final respLang = response["active_language"]?.toString();
+        final respQ = response["questions_asked"];
 
         if (newChatId != null && newChatId.isNotEmpty) {
           _currentChatId = newChatId;
         }
         if (newTitle != null && newTitle.isNotEmpty) {
           _currentTitle = newTitle;
+        }
+        if (respLang != null && respLang.isNotEmpty) {
+          _activeLanguage = respLang;
+        }
+        if (respQ != null) {
+          _questionsAsked = int.tryParse(respQ.toString()) ?? _questionsAsked;
         }
 
         // Clean any stray language prefixes like [hi-IN] or [en-IN]
@@ -506,42 +646,159 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
         // Refresh sessions list in background without interrupting current chat
         _loadSessions(autoResumeLatest: false);
 
+        if (response["fir_blocked"] == true || replyText.startsWith("[FIR_BLOCKED]")) {
+          final String cleanRefusal = replyText
+              .replaceFirst("[FIR_BLOCKED]", "")
+              .replaceAll(RegExp(r'^\[[-a-zA-Z]+\]\s*'), '')
+              .trim();
+          final blockedCls = (response["classification"] is Map)
+              ? Map<String, dynamic>.from(response["classification"])
+              : (ComplaintGuard.evaluateForBlockedFir(text, activeLanguage: _activeLanguage)?["classification"]
+                      as Map<String, dynamic>? ??
+                  {
+                    "branch_code": "TRIVIAL_NOT_ALLOWABLE",
+                    "crime_branch": "Not Eligible for Criminal Police FIR",
+                    "is_unnecessary_fir": true,
+                    "allow_fir_draft": false,
+                    "unnecessary_fir_warning": "FIR Drafting Not Allowed for silly, trivial, or non-criminal complaints.",
+                    "unnecessary_fir_consequences": [
+                      "Section 3(5) BNS, 2023: Trivial harms are excluded from criminal prosecution.",
+                      "Section 217 BNS, 2023: False or non-serious reports carry up to 1 year imprisonment and/or fine.",
+                    ],
+                  });
+
+          await _stopSpeaking();
+          if (!mounted) return;
+          setState(() {
+            _isLoading = false;
+            _messages.add({"role": "model", "text": cleanRefusal});
+            _classification = blockedCls;
+            _generatedNarrative = '';
+            _summaryContainerCtrl.clear();
+            _fullComplaintContainerCtrl.clear();
+            _declarationReference = null;
+            _documentHash = null;
+            _workflowStage = 'blocked_unnecessary';
+          });
+          _saveTemporaryChat();
+          _scrollToBottom();
+          return;
+        }
+
         if (replyText.startsWith("[FIR_COMPLETE]")) {
           String finalDescription = replyText.replaceFirst("[FIR_COMPLETE]", "").trim();
           finalDescription = finalDescription.replaceAll(RegExp(r'^\[[-a-zA-Z]+\]\s*'), '').trim();
+          final String originalUserStatements = _messages
+              .where((m) => m["role"] == "user")
+              .map((m) => (m["text"] ?? "").toString())
+              .where((t) => t.isNotEmpty)
+              .join("\n");
 
           await _stopSpeaking();
-          await _clearTemporaryChat();
 
+          // Hard check: block silly/trivial/unnecessary FIR even if [FIR_COMPLETE] came from older server
+          final postGuard = ComplaintGuard.evaluateForBlockedFir(
+            "$originalUserStatements\n$finalDescription",
+            activeLanguage: _activeLanguage,
+          );
+          if (postGuard != null) {
+            if (!mounted) return;
+            setState(() {
+              _isLoading = false;
+              _messages.add({
+                "role": "model",
+                "text": postGuard["reply"]?.toString() ?? "FIR drafting is not allowed for this request.",
+              });
+              _classification = Map<String, dynamic>.from(postGuard["classification"] as Map);
+              _generatedNarrative = '';
+              _summaryContainerCtrl.clear();
+              _fullComplaintContainerCtrl.clear();
+              _declarationReference = null;
+              _documentHash = null;
+              _workflowStage = 'blocked_unnecessary';
+            });
+            _saveTemporaryChat();
+            _scrollToBottom();
+            return;
+          }
+
+          // Run structured extraction + Quality Check + Branch/Unnecessary FIR check silently in background
+          Map<String, dynamic> extractedFirData = {};
+          Map<String, dynamic>? qualityReport;
+          Map<String, dynamic>? classification;
           try {
             final genResponse = await ApiService.generateFIR(finalDescription);
-            if (mounted) {
-              Navigator.pushReplacement(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => ResultScreen(
-                    firText: finalDescription,
-                    firData: genResponse["fir_data"] ?? {},
-                    description: finalDescription,
-                    email: widget.email,
-                  ),
-                ),
-              );
+            if (genResponse["fir_data"] is Map) {
+              extractedFirData = Map<String, dynamic>.from(genResponse["fir_data"]);
             }
-          } catch (e) {
-            if (mounted) {
-              Navigator.pushReplacement(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => ResultScreen(
-                    firText: finalDescription,
-                    description: finalDescription,
-                    email: widget.email,
-                  ),
-                ),
-              );
+          } catch (_) {}
+          try {
+            final qRes = await ApiService.checkComplaintQuality(
+              statement: finalDescription,
+              originalStatement: originalUserStatements.isNotEmpty ? originalUserStatements : finalDescription,
+              translatedText: finalDescription,
+              structuredData: extractedFirData,
+            );
+            if (qRes["quality_report"] is Map) {
+              qualityReport = Map<String, dynamic>.from(qRes["quality_report"]);
             }
+            if (qRes["classification"] is Map) {
+              classification = Map<String, dynamic>.from(qRes["classification"]);
+            }
+          } catch (_) {}
+
+          if (classification?['allow_fir_draft'] == false || classification?['is_unnecessary_fir'] == true) {
+            if (!mounted) return;
+            setState(() {
+              _isLoading = false;
+              _messages.add({
+                "role": "model",
+                "text": classification?['unnecessary_fir_warning']?.toString() ??
+                    "TrueFile cannot allow generating a criminal FIR for this non-criminal or trivial issue.",
+              });
+              _classification = classification;
+              _generatedNarrative = '';
+              _summaryContainerCtrl.clear();
+              _fullComplaintContainerCtrl.clear();
+              _declarationReference = null;
+              _documentHash = null;
+              _workflowStage = 'blocked_unnecessary';
+            });
+            _saveTemporaryChat();
+            _scrollToBottom();
+            return;
           }
+
+          final conciseSummary =
+              (classification?['concise_incident_summary']?.toString().isNotEmpty == true)
+                  ? classification!['concise_incident_summary'].toString()
+                  : finalDescription;
+          final officialPortalDraft =
+              (classification?['official_portal_copy_text']?.toString().isNotEmpty == true)
+                  ? classification!['official_portal_copy_text'].toString()
+                  : finalDescription;
+
+          if (!mounted) return;
+          setState(() {
+            _isLoading = false;
+            _messages.add({
+              "role": "model",
+              "text": "I have prepared your incident summary, complaint branch, and official portal recommendation below in this chat. Please review and confirm via the self-declaration checkbox.",
+            });
+            _extractedFirData = extractedFirData;
+            _qualityReport = qualityReport;
+            _classification = classification;
+            _generatedNarrative = finalDescription;
+            _originalUserStatements = originalUserStatements.isNotEmpty ? originalUserStatements : finalDescription;
+            _summaryContainerCtrl.text = conciseSummary;
+            _fullComplaintContainerCtrl.text = officialPortalDraft;
+            _declarationReference = null;
+            _documentHash = null;
+            _savedFirId = null;
+            _workflowStage = 'review_summary';
+          });
+          _saveTemporaryChat();
+          _scrollToBottom();
           return;
         }
 
@@ -758,6 +1015,35 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
       ),
       body: Column(
         children: [
+          // Compact Interview Budget & Locked Language Status Strip
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+            color: const Color(0xFF111827),
+            child: Row(
+              children: [
+                const Icon(Icons.lock_outline_rounded, color: Color(0xFFF5B82A), size: 14),
+                const SizedBox(width: 6),
+                Text(
+                  "Language: $_activeLanguage (switch only if you ask)",
+                  style: const TextStyle(color: Color(0xFFE2E8F0), fontSize: 11.5, fontWeight: FontWeight.w500),
+                ),
+                const Spacer(),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF5B82A).withValues(alpha: 0.18),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    _reviseMode ? "Editing Summary" : "Q $_questionsAsked/$_maxQuestions max",
+                    style: const TextStyle(color: Color(0xFFF5B82A), fontSize: 11, fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ],
+            ),
+          ),
+
           // Loading session messages indicator
           if (_isLoadingSessionMessages)
             Container(
@@ -780,13 +1066,16 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
               ),
             ),
 
-          // Chat Messages Area
+          // Chat Messages Area (includes in-chat Review / Self-Declaration / Autofilled FIR Card!)
           Expanded(
             child: ListView.builder(
               controller: _scrollController,
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-              itemCount: _messages.length,
+              itemCount: _messages.length + (_workflowStage != 'chatting' ? 1 : 0),
               itemBuilder: (context, index) {
+                if (_workflowStage != 'chatting' && index == _messages.length) {
+                  return _buildInChatWorkflowCard();
+                }
                 final msg = _messages[index];
                 final isUser = msg["role"] == "user";
 
@@ -1282,6 +1571,530 @@ class _ChatbotScreenState extends State<ChatbotScreen> with SingleTickerProvider
           ],
         ),
         onTap: () => _selectSession(chatId, title),
+      ),
+    );
+  }
+
+  // =============================================================
+  // =============================================================
+  // ✍️ IN-CHAT SUMMARY REVIEW, CHECKBOX SELF-DECLARATION & AUTOFILL
+  // =============================================================
+  void _editInSameChat() {
+    setState(() {
+      _workflowStage = 'chatting';
+      _reviseMode = true;
+      _declarationReference = null;
+      _documentHash = null;
+      _messages.add({
+        "role": "model",
+        "text": "Sure—tell me what changes you want to make to the summary or FIR details right here, and I will update them in this same chat.",
+      });
+    });
+    _saveTemporaryChat();
+    _scrollToBottom();
+  }
+
+  Future<void> _confirmSummaryAndOpenDeclaration() async {
+    try {
+      final vRes = await ApiService.saveDraftVersion(
+        draftId: _currentChatId,
+        content: _generatedNarrative,
+        structuredData: _extractedFirData,
+        originalStatement: _originalUserStatements,
+        qualityReport: _qualityReport,
+        userApproved: true,
+        changeSummary: "Citizen confirmed incident summary inside AI chat",
+      );
+      if (vRes['status'] == 'success' && vRes['draft'] is Map) {
+        _currentChatId = vRes['draft']['draft_id']?.toString() ?? _currentChatId;
+        _draftVersion = int.tryParse(vRes['draft']['version'].toString()) ?? 1;
+      }
+    } catch (_) {}
+
+    if (!mounted) return;
+    setState(() {
+      _workflowStage = 'confirm_declaration';
+      _declConsent = false;
+    });
+    _scrollToBottom();
+  }
+
+  Future<bool> _ensureAuthenticatedToken() =>
+      SessionTokenReauthDialog.ensureToken(context, email: widget.email);
+
+  Future<bool> _showPasswordReauthDialog() =>
+      SessionTokenReauthDialog.promptLogin(context, email: widget.email);
+
+  Future<void> _submitInlineDeclaration() async {
+    if (!_declConsent) {
+      _showError("Please check the self-declaration confirmation box first.");
+      return;
+    }
+
+    final hasToken = await _ensureAuthenticatedToken();
+    if (!hasToken) {
+      _showError("Session verification cancelled. Please verify your password to submit.");
+      return;
+    }
+
+    setState(() => _declSubmitting = true);
+    try {
+      final activeDraftId = (_currentChatId != null && _currentChatId!.isNotEmpty)
+          ? _currentChatId!
+          : "DRAFT-${DateTime.now().millisecondsSinceEpoch}";
+
+      var attRes = await ApiService.createAttestation(
+        draftId: activeDraftId,
+        draftVersion: _draftVersion,
+        draftContent: _generatedNarrative,
+        structuredData: _extractedFirData,
+        incidentSummary: _summaryContainerCtrl.text.trim(),
+        declarationType: 'text',
+        declarationStatement: _selfDeclarationScript,
+        consentGiven: true,
+      );
+
+      if (attRes['status_code'] == 401 ||
+          (attRes['message'] ?? '').toString().toLowerCase().contains('authentication token')) {
+        final refreshed = await _showPasswordReauthDialog();
+        if (refreshed) {
+          attRes = await ApiService.createAttestation(
+            draftId: activeDraftId,
+            draftVersion: _draftVersion,
+            draftContent: _generatedNarrative,
+            structuredData: _extractedFirData,
+            incidentSummary: _summaryContainerCtrl.text.trim(),
+            declarationType: 'text',
+            declarationStatement: _selfDeclarationScript,
+            consentGiven: true,
+          );
+        }
+      }
+
+      if (attRes['status'] != 'success' || attRes['attestation'] == null) {
+        _showError(attRes['message'] ?? 'Self-declaration verification failed.');
+        return;
+      }
+
+      final att = Map<String, dynamic>.from(attRes['attestation']);
+      final declRef = att['declaration_reference']?.toString() ?? '';
+      final docHash = att['document_hash']?.toString() ?? '';
+
+      // Fetch clean Official Portal Ready text bound with Verified Declaration Ref
+      String portalReadyText = _fullComplaintContainerCtrl.text.trim();
+      try {
+        final expRes = await ApiService.exportComplaintPortalFormat(
+          firData: _extractedFirData,
+          description: _generatedNarrative,
+          draftId: activeDraftId,
+          declarationReference: declRef,
+          email: widget.email,
+        );
+        if (expRes['status'] == 'success' && expRes['content'] != null) {
+          portalReadyText = expRes['content'].toString();
+        }
+      } catch (_) {}
+
+      await _clearTemporaryChat();
+      if (!mounted) return;
+      setState(() {
+        _currentChatId = activeDraftId;
+        _declarationReference = declRef;
+        _documentHash = docHash;
+        _fullComplaintContainerCtrl.text = portalReadyText;
+        _workflowStage = 'confirmed_ready';
+        _messages.add({
+          "role": "model",
+          "text": "Self-declaration ($declRef) completed! Both Summary and Full Official-Portal Complaint containers are now autofilled below, and the Copy button is unlocked.",
+        });
+      });
+      _scrollToBottom();
+    } finally {
+      if (mounted) setState(() => _declSubmitting = false);
+    }
+  }
+
+  Future<void> _exportInChatPdf() async {
+    setState(() => _exportingPdf = true);
+    final bytes = await ApiService.exportComplaintPdfBytes(
+      firData: _extractedFirData,
+      description: _generatedNarrative,
+      draftId: _currentChatId,
+      declarationReference: _declarationReference,
+      email: widget.email,
+    );
+    if (!mounted) return;
+    setState(() => _exportingPdf = false);
+    if (bytes == null || bytes.isEmpty) {
+      _showError("PDF generation failed.");
+      return;
+    }
+    final dir = await getApplicationDocumentsDirectory();
+    final fname = "TrueFile_Draft_${_currentChatId ?? 'chat'}.pdf";
+    final file = File("${dir.path}/$fname");
+    await file.writeAsBytes(bytes, flush: true);
+    if (!mounted) return;
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => PDFViewerScreen(fileName: fname, localFilePath: file.path)),
+    );
+  }
+
+  Future<void> _saveDraftToHistory() async {
+    setState(() => _savingDraft = true);
+    final res = await ApiService.confirmFIR(
+      _extractedFirData,
+      _generatedNarrative,
+      widget.email,
+      draftId: _currentChatId,
+      draftVersion: _draftVersion,
+      declarationReference: _declarationReference,
+    );
+    if (!mounted) return;
+    setState(() {
+      _savingDraft = false;
+      if (res['status'] == 'success') {
+        _savedFirId = res['fir_id']?.toString();
+      }
+    });
+    if (res['status'] == 'success') {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text("Citizen draft saved to history (Ref: $_savedFirId)"), backgroundColor: const Color(0xFF10B981)),
+      );
+    } else {
+      _showError(res['message'] ?? 'Save failed');
+    }
+  }
+
+  Widget _buildUnnecessaryFirWarningBox() {
+    if (_classification?['is_unnecessary_fir'] != true) {
+      return const SizedBox.shrink();
+    }
+    final warningText = _classification?['unnecessary_fir_warning']?.toString() ??
+        "WARNING: Filing an FIR for this matter may be unnecessary.";
+    final consequences = (_classification?['unnecessary_fir_consequences'] as List?) ?? const [];
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFEF2F2),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFEF4444), width: 1.5),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.report_problem_rounded, color: Color(0xFFDC2626), size: 20),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  "Unnecessary FIR Warning & Legal Consequences",
+                  style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF991B1B)),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(warningText, style: const TextStyle(fontSize: 12.5, color: Color(0xFF7F1D1D), fontWeight: FontWeight.w600)),
+          if (consequences.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            const Text("Consequences you may face if filed unnecessarily:", style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF991B1B))),
+            const SizedBox(height: 4),
+            for (final c in consequences)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 3),
+                child: Text("• $c", style: const TextStyle(fontSize: 12, color: Color(0xFF7F1D1D), height: 1.35)),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBranchAndPortalBanner() {
+    final portals = (_classification?['recommended_portals'] as List?) ?? const [];
+    final firstPortal = portals.isNotEmpty ? portals.first : null;
+    final branch = _classification?['crime_branch']?.toString() ?? 'Police Complaint / Zero FIR';
+    final helpline = _classification?['helpline']?.toString() ?? '112';
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFCBD5E1)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            children: [
+              Chip(
+                avatar: const Icon(Icons.account_balance_outlined, size: 15),
+                label: Text(branch, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
+                backgroundColor: const Color(0xFFFEF3C7),
+                visualDensity: VisualDensity.compact,
+              ),
+              Chip(
+                label: Text("Helpline: $helpline", style: const TextStyle(fontSize: 11)),
+                backgroundColor: const Color(0xFFE0F2FE),
+                visualDensity: VisualDensity.compact,
+              ),
+            ],
+          ),
+          if (firstPortal != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              "Suggested Official Portal: ${firstPortal['portal_name']}",
+              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
+            ),
+            Text(
+              firstPortal['official_url']?.toString() ?? '',
+              style: const TextStyle(fontSize: 12, color: Color(0xFF1D4ED8), fontWeight: FontWeight.w600),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInChatWorkflowCard() {
+    final portals = (_classification?['recommended_portals'] as List?) ?? const [];
+    final portalUrl = portals.isNotEmpty ? (portals.first['official_url']?.toString() ?? 'https://digitalpolice.gov.in/') : 'https://digitalpolice.gov.in/';
+
+    return Container(
+      margin: const EdgeInsets.only(top: 6, bottom: 16),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFF5B82A), width: 1.5),
+        boxShadow: [
+          BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 12, offset: const Offset(0, 4)),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _buildUnnecessaryFirWarningBox(),
+          if ((_classification?['recommended_portals'] as List?)?.isNotEmpty == true ||
+              _workflowStage != 'blocked_unnecessary')
+            _buildBranchAndPortalBanner(),
+
+          if (_workflowStage == 'blocked_unnecessary') ...[
+            const Row(
+              children: [
+                Icon(Icons.block_rounded, color: Color(0xFFDC2626), size: 22),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    "FIR Drafting Blocked",
+                    style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF991B1B)),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              _classification?['branch_reason']?.toString() ??
+                  "TrueFile cannot generate an FIR draft for silly, trivial, or non-criminal complaints.",
+              style: const TextStyle(fontSize: 12.5, color: Color(0xFF475569), height: 1.4),
+            ),
+            const SizedBox(height: 12),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF0B0F19),
+                foregroundColor: const Color(0xFFF5B82A),
+                padding: const EdgeInsets.symmetric(vertical: 12),
+              ),
+              onPressed: () => _initNewChat(initialGreeting: true),
+              icon: const Icon(Icons.add_comment_rounded),
+              label: const Text("Start New Genuine Consultation"),
+            ),
+          ],
+
+          if (_workflowStage == 'review_summary') ...[
+            const Text(
+              "Review Your Incident Summary (In Chat)",
+              style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF0B0F19)),
+            ),
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+              ),
+              child: Text(_summaryContainerCtrl.text, style: const TextStyle(fontSize: 13, height: 1.45)),
+            ),
+            const SizedBox(height: 12),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF0B0F19),
+                foregroundColor: const Color(0xFFF5B82A),
+                padding: const EdgeInsets.symmetric(vertical: 13),
+              ),
+              onPressed: _confirmSummaryAndOpenDeclaration,
+              icon: const Icon(Icons.fact_check_rounded),
+              label: const Text("Confirm Summary (Proceed to Declaration)"),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: _editInSameChat,
+              icon: const Icon(Icons.edit_note_rounded),
+              label: const Text("Not Correct? Make Changes in Same Chat"),
+            ),
+          ],
+
+          if (_workflowStage == 'confirm_declaration') ...[
+            const Text(
+              "Citizen Self-Declaration",
+              style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF0B0F19)),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              "I, ${widget.userName.trim().isNotEmpty ? widget.userName.trim() : 'Citizen'}, confirm that: $_selfDeclarationScript",
+              style: const TextStyle(fontSize: 13, color: Color(0xFF1E293B), fontWeight: FontWeight.w500, height: 1.4),
+            ),
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(color: const Color(0xFFFEF2F2), borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0xFFFCA5A5))),
+              child: const Text(
+                "Legal Accountability: False reporting is punishable under Sections 217 / 248 BNS, 2023. Honest mistakes do not violate the law.",
+                style: TextStyle(fontSize: 11.5, color: Color(0xFF991B1B), fontWeight: FontWeight.w600),
+              ),
+            ),
+            const SizedBox(height: 10),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              value: _declConsent,
+              onChanged: (v) => setState(() => _declConsent = v ?? false),
+              title: const Text(
+                "I confirm my self-declaration, verify that the FIR/complaint is true, and consent to bind my hash to this draft.",
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+              ),
+            ),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF10B981),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 13),
+              ),
+              onPressed: _declSubmitting ? null : _submitInlineDeclaration,
+              icon: const Icon(Icons.verified_user_rounded),
+              label: Text(_declSubmitting ? "Saving Declaration..." : "Submit Declaration & Autofill Draft"),
+            ),
+            TextButton(
+              onPressed: _editInSameChat,
+              child: const Text("Wait — Edit Complaint in Chat"),
+            ),
+          ],
+
+          if (_workflowStage == 'confirmed_ready') ...[
+            Container(
+              padding: const EdgeInsets.all(10),
+              margin: const EdgeInsets.only(bottom: 10),
+              decoration: BoxDecoration(color: const Color(0xFFECFDF5), borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0xFF22C55E))),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text("Verified Declaration: ${_declarationReference ?? ''}", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF14532D))),
+                  if (_documentHash != null && _documentHash!.isNotEmpty)
+                    Text("SHA-256: $_documentHash", style: const TextStyle(fontSize: 10.5, fontFamily: 'monospace')),
+                  const Text("CITIZEN-PREPARED COMPLAINT DRAFT – NOT AN OFFICIALLY REGISTERED FIR.", style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF991B1B))),
+                ],
+              ),
+            ),
+            const Text("1. Autofilled FIR Summary", style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.bold, fontSize: 13.5)),
+            const SizedBox(height: 6),
+            TextField(
+              controller: _summaryContainerCtrl,
+              maxLines: 4,
+              decoration: InputDecoration(
+                filled: true,
+                fillColor: const Color(0xFFF8FAFC),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+            ),
+            const SizedBox(height: 12),
+            const Text("2. Autofilled Full Complaint Draft (Official Portal Copy Format)", style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.bold, fontSize: 13.5)),
+            const SizedBox(height: 6),
+            TextField(
+              controller: _fullComplaintContainerCtrl,
+              maxLines: 8,
+              decoration: InputDecoration(
+                filled: true,
+                fillColor: const Color(0xFFF8FAFC),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+            ),
+            const SizedBox(height: 12),
+            // Copy Button ONLY visible here in confirmed_ready after Self-Declaration!
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF10B981),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 13),
+              ),
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: _fullComplaintContainerCtrl.text));
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text("Official-portal complaint format copied! Paste it directly on the suggested portal."), backgroundColor: Color(0xFF10B981)),
+                );
+              },
+              icon: const Icon(Icons.copy_rounded),
+              label: const Text("Copy Full FIR for Suggested Official Portal"),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => launchUrl(Uri.parse(portalUrl), mode: LaunchMode.externalApplication),
+                    icon: const Icon(Icons.open_in_new_rounded, size: 17),
+                    label: const Text("Open Suggested Portal"),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _exportingPdf ? null : _exportInChatPdf,
+                    icon: const Icon(Icons.picture_as_pdf_rounded, size: 17),
+                    label: Text(_exportingPdf ? "Exporting..." : "Export PDF"),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: TextButton.icon(
+                    onPressed: _savingDraft ? null : _saveDraftToHistory,
+                    icon: const Icon(Icons.save_alt_rounded, size: 17),
+                    label: Text(_savedFirId != null ? "Saved ($_savedFirId)" : (_savingDraft ? "Saving..." : "Save to History")),
+                  ),
+                ),
+                Expanded(
+                  child: TextButton.icon(
+                    onPressed: _editInSameChat,
+                    icon: const Icon(Icons.edit_note_rounded, size: 17),
+                    label: const Text("Make Changes in Chat"),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
       ),
     );
   }

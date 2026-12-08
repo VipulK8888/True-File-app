@@ -115,6 +115,7 @@ class _LoginScreenState extends State<LoginScreen> {
           name: name,
           role: role,
           authMethod: 'email',
+          authToken: response["token"]?.toString(),
         );
         await SecurityService.setLastActiveEmail(userEmail);
 

@@ -133,6 +133,7 @@ class GoogleAuthService {
       name: resolvedName,
       role: resolvedRole,
       authMethod: 'google',
+      authToken: authResponse["token"]?.toString(),
     );
     await SecurityService.setLastActiveEmail(email);
 

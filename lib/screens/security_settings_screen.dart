@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../services/security_service.dart';
 import '../widgets/security_dialogs.dart';
 import 'app_lock_screen.dart';
+import 'privacy_settings_screen.dart';
 
 class SecuritySettingsScreen extends StatefulWidget {
   final String email;
@@ -245,6 +246,41 @@ class _SecuritySettingsScreenState extends State<SecuritySettingsScreen> {
                       ),
                       trailing: const Icon(Icons.arrow_forward_ios, size: 16, color: Colors.grey),
                       onTap: () => ChangePasswordDialog.show(context, email: widget.email),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+
+                  Card(
+                    elevation: 2,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                    color: Colors.white,
+                    child: ListTile(
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                      leading: Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF0EA5E9).withValues(alpha: 0.12),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(Icons.privacy_tip_outlined, color: Color(0xFF0284C7), size: 24),
+                      ),
+                      title: const Text(
+                        "Privacy, Consent & Data Erasure",
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                      ),
+                      subtitle: const Text(
+                        "AI training opt-out, audit logs, optional KYC & account deletion",
+                        style: TextStyle(fontSize: 12, color: Colors.grey),
+                      ),
+                      trailing: const Icon(Icons.arrow_forward_ios, size: 16, color: Colors.grey),
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => PrivacySettingsScreen(email: widget.email),
+                          ),
+                        );
+                      },
                     ),
                   ),
                   const SizedBox(height: 16),

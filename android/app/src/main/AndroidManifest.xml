@@ -2,7 +2,11 @@
     <!-- Internet capabilities for API calls -->
     <uses-permission android:name="android.permission.INTERNET"/>
     
-    <!-- Audio capabilities for Chatbot Speech-to-Text -->
+    <!-- Optional Current Location for Jurisdiction Comparison (never inferred as incident site) -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+
+    <!-- Audio capabilities for Chatbot Speech-to-Text & Citizen Declaration -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
 
     <!-- Storage capabilities for saving PDFs to disk (Android < 13) -->

@@ -217,6 +217,7 @@ class SupabaseService {
       name: resolvedName,
       role: resolvedRole,
       authMethod: 'supabase_google',
+      authToken: authResponse["token"]?.toString(),
     );
     await SecurityService.setLastActiveEmail(email);
 

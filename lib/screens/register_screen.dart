@@ -81,6 +81,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
           name: name,
           role: 'user',
           authMethod: 'email',
+          authToken: result["token"]?.toString(),
         );
         await SecurityService.setLastActiveEmail(email);
 

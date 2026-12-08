@@ -7,7 +7,11 @@ import {
   XCircle, 
   Users, 
   BarChart3, 
-  ShieldCheck
+  ShieldCheck,
+  Globe,
+  MapPin,
+  Scale,
+  History
 } from 'lucide-react';
 
 export const Sidebar = ({ activeTab, setActiveTab, counts = {} }) => {
@@ -20,14 +24,14 @@ export const Sidebar = ({ activeTab, setActiveTab, counts = {} }) => {
     },
     {
       id: 'firs',
-      label: 'All FIRs',
+      label: 'Citizen Drafts',
       icon: FileText,
       badge: counts.total || null,
       badgeColor: 'bg-slate-100 text-[#0F172A]',
     },
     {
       id: 'pending',
-      label: 'Pending',
+      label: 'Pending Review',
       icon: Clock,
       badge: counts.pending || null,
       badgeColor: 'bg-[#FFFBEB] text-[#D97706] font-bold',
@@ -48,10 +52,34 @@ export const Sidebar = ({ activeTab, setActiveTab, counts = {} }) => {
     },
     {
       id: 'citizens',
-      label: 'Citizens & KYC',
+      label: 'Citizens & Opt. KYC',
       icon: Users,
       badge: counts.citizens || null,
       badgeColor: 'bg-slate-100 text-[#0F172A]',
+    },
+    {
+      id: 'portals',
+      label: 'Official Portals',
+      icon: Globe,
+      badge: null,
+    },
+    {
+      id: 'jurisdiction',
+      label: 'Jurisdiction Map',
+      icon: MapPin,
+      badge: null,
+    },
+    {
+      id: 'legal',
+      label: 'Legal Reference',
+      icon: Scale,
+      badge: null,
+    },
+    {
+      id: 'audit',
+      label: 'Audit Logs',
+      icon: History,
+      badge: null,
     },
     {
       id: 'analytics',
